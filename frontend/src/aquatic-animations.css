@@ -1,0 +1,297 @@
+/* =========================================================
+   UNIKA - Animaciones acuáticas visibles y fluidas (v2)
+   ========================================================= */
+
+/* 1. Degradado vivo en TODAS las secciones azul fuerte */
+.sidebar,
+.entry-info,
+.login-info,
+.hero-bg,
+.portal-info-panel,
+.portal-topbar,
+.selector-banner,
+.welcome-banner,
+.receipt-banner {
+  position: relative;
+  overflow: hidden;
+  background-size: 240% 240% !important;
+  animation: unikaOceanFlow 9s ease-in-out infinite;
+}
+
+/* Mantener textos y botones siempre arriba de los efectos */
+.sidebar > :not(.sidebar-waves),
+.hero-bg > :not(.hero-waves),
+.entry-info > :not(.info-waves),
+.login-info > :not(.info-waves),
+.portal-info-panel > :not(.panel-waves),
+.portal-topbar > *,
+.selector-banner > *,
+.welcome-banner > *,
+.receipt-banner > * {
+  position: relative;
+  z-index: 2;
+}
+
+/* 2. Aurora acuática (reflejos de luz turquesa moviéndose en lo azul fuerte) */
+.sidebar::before,
+.hero-bg::before,
+.entry-info::before,
+.login-info::before,
+.portal-info-panel::before {
+  content: '';
+  position: absolute;
+  inset: -40%;
+  background:
+    radial-gradient(circle at 22% 28%, rgba(34, 211, 238, 0.38) 0%, transparent 42%),
+    radial-gradient(circle at 78% 68%, rgba(56, 189, 248, 0.34) 0%, transparent 46%),
+    radial-gradient(circle at 50% 85%, rgba(103, 232, 249, 0.22) 0%, transparent 40%);
+  filter: blur(22px);
+  pointer-events: none;
+  z-index: 1;
+  animation: unikaAuroraDrift 8s ease-in-out infinite alternate;
+}
+
+/* 3. Burbujas suaves subiendo continuamente en los paneles azul oscuro */
+.sidebar::after,
+.hero-bg::after,
+.entry-info::after,
+.login-info::after,
+.portal-info-panel::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(circle at 18% 22%, rgba(165, 243, 252, 0.38) 0 3px, transparent 4px),
+    radial-gradient(circle at 72% 15%, rgba(255, 255, 255, 0.28) 0 2px, transparent 3px),
+    radial-gradient(circle at 42% 48%, rgba(103, 232, 249, 0.32) 0 4.5px, transparent 5.5px),
+    radial-gradient(circle at 85% 58%, rgba(186, 230, 253, 0.34) 0 2.5px, transparent 3.5px),
+    radial-gradient(circle at 26% 78%, rgba(255, 255, 255, 0.25) 0 3.5px, transparent 4.5px),
+    radial-gradient(circle at 60% 88%, rgba(165, 243, 252, 0.35) 0 2px, transparent 3px),
+    radial-gradient(circle at 10% 55%, rgba(103, 232, 249, 0.26) 0 2px, transparent 3px);
+  background-size: 240px 240px;
+  background-repeat: repeat;
+  pointer-events: none;
+  z-index: 1;
+  animation: unikaBubblesRise 11s linear infinite;
+}
+
+/* 4. Olas SVG más visibles y con movimiento amplio */
+.info-waves,
+.hero-waves,
+.panel-waves,
+.sidebar-waves {
+  width: 130% !important;
+  left: -15% !important;
+  z-index: 1;
+}
+
+.sidebar-waves path:nth-child(1) {
+  stroke: rgba(103, 232, 249, 0.32) !important;
+}
+.sidebar-waves path:nth-child(2) {
+  stroke: rgba(56, 189, 248, 0.24) !important;
+}
+.sidebar-waves path:nth-child(3) {
+  stroke: rgba(165, 243, 252, 0.18) !important;
+}
+
+.info-waves path,
+.hero-waves path,
+.panel-waves path,
+.sidebar-waves path {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  will-change: transform;
+}
+
+.info-waves path:nth-child(1),
+.hero-waves path:nth-child(1),
+.panel-waves path:nth-child(1),
+.sidebar-waves path:nth-child(1) {
+  animation: unikaWaveLeft 5.5s ease-in-out infinite alternate;
+}
+
+.info-waves path:nth-child(2),
+.hero-waves path:nth-child(2),
+.panel-waves path:nth-child(2),
+.sidebar-waves path:nth-child(2) {
+  animation: unikaWaveRight 4.5s ease-in-out infinite alternate;
+}
+
+.sidebar-waves path:nth-child(3) {
+  animation: unikaWaveLeft 6.5s ease-in-out infinite alternate;
+}
+
+/* 5. Destello de cristal en banners y botones principales */
+.selector-banner::after,
+.welcome-banner::after,
+.nav-item.active::after,
+.btn-cobrar::after,
+.btn-cta::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -130%;
+  width: 65%;
+  height: 100%;
+  background: linear-gradient(
+    110deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.28) 50%,
+    transparent 100%
+  );
+  pointer-events: none;
+  animation: unikaSheen 5.5s ease-in-out infinite;
+}
+
+.nav-item.active,
+.btn-cobrar,
+.btn-cta {
+  position: relative;
+  overflow: hidden;
+}
+
+/* 6. Micro-interacciones en tarjetas KPI y entrada suave */
+.kpi-card,
+.mini-kpi {
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+
+.kpi-card:hover,
+.mini-kpi:hover {
+  transform: translateY(-5px);
+  box-shadow: 0 18px 34px rgba(6, 182, 212, 0.22);
+}
+
+.table-card,
+.portal-main-panel {
+  animation: unikaFadeUp 0.4s ease-out;
+}
+
+/* 7. Gota flotante con resplandor y puntos de viñeta */
+.logo-drop-wrap {
+  animation: unikaDropFloat 3.2s ease-in-out infinite;
+}
+
+.kpi-icon-circle .drop-svg {
+  animation: unikaDropFloat 3.8s ease-in-out infinite;
+}
+
+.highlight-dot {
+  animation: unikaDotPulse 2.4s ease-in-out infinite;
+}
+
+/* 8. Fondo celeste exterior con brisa suave */
+.water-backdrop,
+.portal-backdrop {
+  background-size: 180% 180% !important;
+  animation: unikaOceanFlow 16s ease-in-out infinite;
+}
+
+/* ================= KEYFRAMES ================= */
+
+@keyframes unikaOceanFlow {
+  0% {
+    background-position: 0% 35%;
+  }
+  50% {
+    background-position: 100% 65%;
+  }
+  100% {
+    background-position: 0% 35%;
+  }
+}
+
+@keyframes unikaAuroraDrift {
+  0% {
+    transform: translate(-8%, -6%) scale(1);
+    opacity: 0.75;
+  }
+  50% {
+    transform: translate(8%, 5%) scale(1.12);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-5%, 7%) scale(1.04);
+    opacity: 0.85;
+  }
+}
+
+@keyframes unikaBubblesRise {
+  0% {
+    background-position: 0px 0px;
+  }
+  100% {
+    background-position: 0px -240px;
+  }
+}
+
+@keyframes unikaSheen {
+  0%,
+  55% {
+    left: -130%;
+  }
+  100% {
+    left: 165%;
+  }
+}
+
+@keyframes unikaWaveLeft {
+  0% {
+    transform: translateX(-8%) translateY(3px);
+  }
+  100% {
+    transform: translateX(8%) translateY(-8px);
+  }
+}
+
+@keyframes unikaWaveRight {
+  0% {
+    transform: translateX(8%) translateY(-3px);
+  }
+  100% {
+    transform: translateX(-8%) translateY(7px);
+  }
+}
+
+@keyframes unikaDropFloat {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+@keyframes unikaDotPulse {
+  0%,
+  100% {
+    opacity: 0.8;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.3);
+  }
+}
+
+@keyframes unikaFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Respeta configuración de accesibilidad */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+  }
+}
