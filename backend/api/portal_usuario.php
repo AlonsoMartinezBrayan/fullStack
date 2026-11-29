@@ -1,17 +1,14 @@
 <?php
 declare(strict_types=1);
 
-
 header('Content-Type: application/json; charset=utf-8');
 session_start();
-
 
 if (!isset($_SESSION['user'])) {
     http_response_code(401);
     echo json_encode(['ok' => false, 'message' => 'Sesión no iniciada']);
     exit;
 }
-
 
 try {
     $pdo = new PDO(
@@ -21,16 +18,13 @@ try {
         [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]
     );
 
-
     $idUsuario = (int) $_SESSION['user']['id'];
-
 
     // Catálogo de comunidades
     $comunidadesMap = [];
     foreach ($pdo->query("SELECT * FROM comunidades")->fetchAll() as $com) {
         $comunidadesMap[(int) $com['id_comunidad']] = $com['nombre_comunidad'] ?? $com['nombre'] ?? 'Ejido El Lobo y Anexas';
     }
-
 
     // Datos del usuario + su contrato y estado de adeudo
     $stmtPerfil = $pdo->prepare("
@@ -65,19 +59,16 @@ try {
     $stmtPerfil->execute([':id' => $idUsuario]);
     $perfil = $stmtPerfil->fetch();
 
-
     if (!$perfil) {
         http_response_code(404);
         echo json_encode(['ok' => false, 'message' => 'Usuario no encontrado']);
         exit;
     }
 
-
     $comunidadNombre = $comunidadesMap[(int) ($perfil['id_comunidad'] ?? 1)] ?? 'Ejido El Lobo y Anexas';
     $deuda = (float) ($perfil['total_adeudado'] ?? 0);
     $totalAbonado = (float) ($perfil['total_abonado'] ?? 0);
     $esAbonoParcial = ($perfil['estado_adeudo'] !== 'Al corriente' && $deuda > 0 && $totalAbonado > 0);
-
 
     // Consumo IoT del mes actual (si ya existen las tablas de medidores)
     $consumoInfo = [
@@ -91,13 +82,11 @@ try {
         'ultima_lectura' => 'Sin lecturas registradas'
     ];
 
-
     $tieneMedidores = (bool) $pdo->query("SHOW TABLES LIKE 'lecturas_consumo'")->fetchColumn();
     if ($tieneMedidores && !empty($perfil['id_contrato'])) {
         $cfg = $pdo->query("SELECT limite_litros_mes, tarifa_por_mil_litros FROM config_medidores WHERE id_config = 1")->fetch();
         $limiteMes = (float) ($cfg['limite_litros_mes'] ?? 10000.0);
         $tarifaMil = (float) ($cfg['tarifa_por_mil_litros'] ?? 5.0);
-
 
         $stmtLec = $pdo->prepare("
             SELECT litros_acumulados, litros_excedente, cargo_extra_total,
@@ -112,12 +101,10 @@ try {
         ]);
         $lec = $stmtLec->fetch();
 
-
         $litros = $lec ? (float) $lec['litros_acumulados'] : 0.0;
         $excedente = max(0.0, $litros - $limiteMes);
         $cargoExtra = $lec ? (float) $lec['cargo_extra_total'] : 0.0;
         $pct = $limiteMes > 0 ? round(($litros / $limiteMes) * 100, 1) : 0.0;
-
 
         $estadoConsumo = 'Normal';
         if ($litros > $limiteMes) {
@@ -125,7 +112,6 @@ try {
         } elseif ($pct >= 80.0) {
             $estadoConsumo = 'Cerca del límite';
         }
-
 
         $consumoInfo = [
             'litros_acumulados' => round($litros, 2),
@@ -139,17 +125,14 @@ try {
         ];
     }
 
-
     // Verificar columnas opcionales en pagos
     $colConcepto = $pdo->query("SHOW COLUMNS FROM pagos LIKE 'concepto_pago'")->fetch();
     $selectConcepto = $colConcepto
         ? "COALESCE(p.concepto_pago, 'Pago de servicio de agua') AS concepto_pago"
         : "'Pago de servicio de agua' AS concepto_pago";
 
-
     $pagos = [];
     $totalPagadoHistorico = 0.0;
-
 
     if (!empty($perfil['id_contrato'])) {
         $stmtPagos = $pdo->prepare("
@@ -163,6 +146,8 @@ try {
                 {$selectConcepto},
                 DATE_FORMAT(p.fecha_pago, '%d/%m/%Y') AS fecha_pago,
                 DATE_FORMAT(p.fecha_pago, '%H:%i') AS hora_pago,
+                MONTH(p.fecha_pago) AS mes_pago,
+                YEAR(p.fecha_pago) AS anio_pago,
                 COALESCE(uc.nombre_completo, 'Administrador del Comité') AS cajero_nombre
             FROM pagos p
             INNER JOIN adeudos_mensuales a ON p.id_adeudo = a.id_adeudo
@@ -173,11 +158,9 @@ try {
         ");
         $stmtPagos->execute([':id_contrato' => (int) $perfil['id_contrato']]);
 
-
         foreach ($stmtPagos->fetchAll() as $row) {
             $monto = (float) ($row['monto_pagado'] ?? 0);
             $totalPagadoHistorico += $monto;
-
 
             $pagos[] = [
                 'id_pago' => (int) $row['id_pago'],
@@ -185,6 +168,8 @@ try {
                 'folio_recibo' => $row['folio_recibo'] ?: ('REC-' . $row['id_pago']),
                 'fecha_pago' => $row['fecha_pago'],
                 'hora_pago' => $row['hora_pago'],
+                'mes_pago' => (int) ($row['mes_pago'] ?? date('n')),
+                'anio_pago' => (int) ($row['anio_pago'] ?? date('Y')),
                 'fecha_emision' => $row['fecha_emision'] ?: ($row['fecha_pago'] . ' ' . $row['hora_pago']),
                 'monto_pagado' => $monto,
                 'metodo_pago' => $row['metodo_pago'] ?: 'Efectivo',
@@ -199,7 +184,6 @@ try {
             ];
         }
     }
-
 
     echo json_encode([
         'ok' => true,

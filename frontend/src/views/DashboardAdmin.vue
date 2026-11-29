@@ -2,12 +2,10 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 
-
 const router = useRouter()
 const seccionActiva = ref('adeudos') // 'adeudos' | 'clientes' | 'recibos' | 'medidores'
 const tabActiva = ref('Todos') // 'Todos' | 'Debe' | 'Al corriente' | 'Abonos'
 const tabClientes = ref('lista') // 'lista' | 'nuevo'
-
 
 // Estado de Adeudos y Pagos
 const usuario = ref({ nombre: 'Administrador' })
@@ -27,7 +25,6 @@ const error = ref('')
 const mensajeExito = ref('')
 const ultimoFolioGenerado = ref('')
 
-
 // Estado de Clientes (Bloque 2)
 const resumenClientes = ref({
   total_clientes: 0,
@@ -42,7 +39,6 @@ const cargandoClientes = ref(false)
 const errorClientes = ref('')
 const exitoClientes = ref('')
 
-
 // Formulario Registrar nuevo cliente
 const nuevoCliente = ref({
   nombre_completo: '',
@@ -56,10 +52,10 @@ const nuevoCliente = ref({
 const mostrarPassCliente = ref(false)
 const guardandoCliente = ref(false)
 
-
-// Estado de Recibos (Bloque 3)
+// Estado de Recibos (Bloque 3 + Filtro por Mes y Año)
 const resumenRecibos = ref({
   total_recibos: 0,
+  total_recibos_historico: 0,
   total_comunidades: 1,
   monto_total_recaudado: 0,
   recibos_mes: 0
@@ -67,10 +63,12 @@ const resumenRecibos = ref({
 const recibos = ref([])
 const busquedaRecibos = ref('')
 const filtroMetodoRecibo = ref('Todos') // 'Todos' | 'Efectivo' | 'Transferencia'
+const mesReciboSeleccionado = ref('auto') // 'auto' | 'todos' | 1..12
+const anioReciboSeleccionado = ref('auto') // 'auto' | 'todos' | 2026...
+const aniosDisponiblesRecibos = ref([new Date().getFullYear()])
 const cargandoRecibos = ref(false)
 const errorRecibos = ref('')
 const reciboSeleccionado = ref(null)
-
 
 // Estado de Medidores IoT (Bloque 5)
 const configMedidores = ref({
@@ -96,7 +94,6 @@ const transmisionViva = ref(false)
 let intervaloSimulacion = null
 let intervaloRefrescoIoT = null
 
-
 // Estado del modal de cobro / abono
 const cuentaACobrar = ref(null)
 const tipoCobro = ref('meses') // 'meses' | 'abono'
@@ -107,12 +104,10 @@ const notaAbono = ref('')
 const metodoPago = ref('Efectivo')
 const procesandoPago = ref(false)
 
-
 const NOMBRES_MESES = [
   'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
   'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
 ]
-
 
 function obtenerIniciales(nombre) {
   if (!nombre) return 'US'
@@ -120,7 +115,6 @@ function obtenerIniciales(nombre) {
   if (partes.length === 1) return partes[0].slice(0, 2).toUpperCase()
   return (partes[0][0] + partes[1][0]).toUpperCase()
 }
-
 
 function escaparHtml(texto) {
   return String(texto ?? '')
@@ -131,26 +125,21 @@ function escaparHtml(texto) {
     .replace(/'/g, '&#039;')
 }
 
-
 function obtenerMesesPendientes(item) {
   const texto = (item.periodo_mes || '').trim()
   const cantidad = Math.max(1, Number(item.meses_acumulados || 1))
-
 
   if (texto.includes(',')) {
     return texto.split(',').map((m) => m.trim()).filter(Boolean)
   }
 
-
   if (cantidad === 1 && texto && texto !== 'Sin periodo' && texto !== 'Al corriente') {
     return [texto]
   }
 
-
   const parteFinal = texto.includes('-') ? texto.split('-').pop().trim() : texto
   const matchAnio = parteFinal.match(/\d{4}/)
   const anioFin = matchAnio ? Number(matchAnio[0]) : new Date().getFullYear()
-
 
   let mesFinIdx = NOMBRES_MESES.findIndex((m) =>
     parteFinal.toLowerCase().includes(m.toLowerCase())
@@ -158,7 +147,6 @@ function obtenerMesesPendientes(item) {
   if (mesFinIdx === -1) {
     mesFinIdx = new Date().getMonth()
   }
-
 
   const lista = []
   for (let i = cantidad - 1; i >= 0; i--) {
@@ -169,7 +157,6 @@ function obtenerMesesPendientes(item) {
   }
   return lista
 }
-
 
 async function cargarDashboard() {
   cargando.value = true
@@ -194,7 +181,6 @@ async function cargarDashboard() {
   }
 }
 
-
 async function cargarClientes() {
   cargandoClientes.value = true
   errorClientes.value = ''
@@ -212,7 +198,6 @@ async function cargarClientes() {
     comunidades.value = data.comunidades
     clientes.value = data.clientes
 
-
     if (comunidades.value.length > 0) {
       const existe = comunidades.value.some((c) => c.id_comunidad === nuevoCliente.value.id_comunidad)
       if (!existe) {
@@ -226,12 +211,17 @@ async function cargarClientes() {
   }
 }
 
-
-async function cargarRecibos() {
+async function cargarRecibos(usarAuto = false) {
   cargandoRecibos.value = true
   errorRecibos.value = ''
   try {
-    const res = await fetch('/api/recibos.php')
+    const params = new URLSearchParams()
+    const mesEnvio = usarAuto ? 'auto' : String(mesReciboSeleccionado.value)
+    const anioEnvio = usarAuto ? 'auto' : String(anioReciboSeleccionado.value)
+    params.set('mes', mesEnvio)
+    params.set('anio', anioEnvio)
+
+    const res = await fetch(`/api/recibos.php?${params.toString()}`)
     if (res.status === 401) {
       router.push('/login')
       return
@@ -240,6 +230,15 @@ async function cargarRecibos() {
     if (!res.ok || !data.ok) {
       throw new Error(data.message || 'No se pudo cargar el historial de recibos')
     }
+
+    if (data.filtros) {
+      mesReciboSeleccionado.value = data.filtros.mes
+      anioReciboSeleccionado.value = data.filtros.anio
+      if (Array.isArray(data.filtros.anios_disponibles) && data.filtros.anios_disponibles.length > 0) {
+        aniosDisponiblesRecibos.value = data.filtros.anios_disponibles
+      }
+    }
+
     resumenRecibos.value = data.resumen
     recibos.value = data.recibos
   } catch (e) {
@@ -249,6 +248,20 @@ async function cargarRecibos() {
   }
 }
 
+function verTodosLosRecibos() {
+  mesReciboSeleccionado.value = 'todos'
+  anioReciboSeleccionado.value = 'todos'
+  filtroMetodoRecibo.value = 'Todos'
+  busquedaRecibos.value = ''
+  cargarRecibos(false)
+}
+
+function verRecibosMesActual() {
+  const ahora = new Date()
+  mesReciboSeleccionado.value = ahora.getMonth() + 1
+  anioReciboSeleccionado.value = ahora.getFullYear()
+  cargarRecibos(false)
+}
 
 async function cargarMedidores(silencioso = false) {
   if (!silencioso) {
@@ -285,7 +298,6 @@ async function cargarMedidores(silencioso = false) {
   }
 }
 
-
 function iniciarRefrescoMedidores() {
   detenerRefrescoMedidores()
   intervaloRefrescoIoT = setInterval(() => {
@@ -295,14 +307,12 @@ function iniciarRefrescoMedidores() {
   }, 3000)
 }
 
-
 function detenerRefrescoMedidores() {
   if (intervaloRefrescoIoT) {
     clearInterval(intervaloRefrescoIoT)
     intervaloRefrescoIoT = null
   }
 }
-
 
 function cambiarSeccion(sec) {
   seccionActiva.value = sec
@@ -320,7 +330,6 @@ function cambiarSeccion(sec) {
     cargarDashboard()
   }
 }
-
 
 async function guardarConfigMedidores() {
   guardandoConfig.value = true
@@ -348,7 +357,6 @@ async function guardarConfigMedidores() {
     guardandoConfig.value = false
   }
 }
-
 
 async function simularLectura(medidor, litros, origen = 'Simulador Web') {
   const cant = Number(litros)
@@ -381,7 +389,6 @@ async function simularLectura(medidor, litros, origen = 'Simulador Web') {
   }
 }
 
-
 async function reiniciarMedidor(medidor) {
   if (!medidor) return
   enviandoLecturaId.value = medidor.id_contrato
@@ -408,7 +415,6 @@ async function reiniciarMedidor(medidor) {
   }
 }
 
-
 function toggleTransmisionViva() {
   if (transmisionViva.value) {
     transmisionViva.value = false
@@ -420,16 +426,13 @@ function toggleTransmisionViva() {
     return
   }
 
-
   if (medidores.value.length === 0) {
     errorMedidores.value = 'No hay tomas registradas para simular.'
     return
   }
 
-
   transmisionViva.value = true
   exitoMedidores.value = 'Transmisión IoT en vivo activada (enviando lecturas cada 3 segundos)...'
-
 
   const ejecutarPulso = () => {
     if (!medidores.value.length) return
@@ -440,17 +443,14 @@ function toggleTransmisionViva() {
     simularLectura(elegido, litros, 'IoT Auto-Stream')
   }
 
-
   ejecutarPulso()
   intervaloSimulacion = setInterval(ejecutarPulso, 3000)
 }
-
 
 async function registrarNuevoCliente() {
   errorClientes.value = ''
   exitoClientes.value = ''
   guardandoCliente.value = true
-
 
   try {
     const res = await fetch('/api/crear_cliente.php', {
@@ -462,7 +462,6 @@ async function registrarNuevoCliente() {
     if (!res.ok || !data.ok) {
       throw new Error(data.message || 'No se pudo registrar el cliente')
     }
-
 
     exitoClientes.value = `Cliente registrado correctamente con número de cuenta ${data.numero_cuenta}.`
     nuevoCliente.value = {
@@ -483,7 +482,6 @@ async function registrarNuevoCliente() {
   }
 }
 
-
 async function cerrarSesion() {
   detenerRefrescoMedidores()
   if (intervaloSimulacion) {
@@ -493,7 +491,6 @@ async function cerrarSesion() {
   await fetch('/api/logout.php', { method: 'POST' })
   router.push('/login')
 }
-
 
 function abrirModalCobro(item) {
   cuentaACobrar.value = item
@@ -508,13 +505,11 @@ function abrirModalCobro(item) {
   error.value = ''
 }
 
-
 function cerrarModalCobro() {
   if (!procesandoPago.value) {
     cuentaACobrar.value = null
   }
 }
-
 
 function seleccionarTodosMeses() {
   if (mesesSeleccionados.value.length === mesesDisponibles.value.length) {
@@ -524,12 +519,10 @@ function seleccionarTodosMeses() {
   }
 }
 
-
 const montoACobrar = computed(() => {
   if (!cuentaACobrar.value) return 0
   const maxTotal = Number(cuentaACobrar.value.total_adeudado || 0)
   const cuota = Number(cuentaACobrar.value.cuota_fija_aplicada || 50)
-
 
   if (tipoCobro.value === 'meses') {
     if (mesesSeleccionados.value.length === 0) return 0
@@ -537,12 +530,10 @@ const montoACobrar = computed(() => {
     return Math.min(mesesSeleccionados.value.length * cuota, maxTotal)
   }
 
-
   const abono = Number(montoAbonoLibre.value)
   if (isNaN(abono) || abono <= 0) return 0
   return Math.min(abono, maxTotal)
 })
-
 
 const saldoRestante = computed(() => {
   if (!cuentaACobrar.value) return 0
@@ -550,17 +541,14 @@ const saldoRestante = computed(() => {
   return Math.max(0, maxTotal - montoACobrar.value)
 })
 
-
 async function confirmarPago() {
   if (!cuentaACobrar.value || montoACobrar.value <= 0) return
   procesandoPago.value = true
   error.value = ''
 
-
   let mesesPagados = 0
   let conceptoPago = ''
   let periodoRestante = ''
-
 
   if (tipoCobro.value === 'meses') {
     mesesPagados = mesesSeleccionados.value.length
@@ -577,7 +565,6 @@ async function confirmarPago() {
       ? `Abono (${notaAbono.value.trim()})`
       : 'Abono parcial a cuenta'
   }
-
 
   try {
     const res = await fetch('/api/registrar_pago.php', {
@@ -597,10 +584,8 @@ async function confirmarPago() {
       throw new Error(data.message || 'Error al registrar el pago')
     }
 
-
     const cuentaLiquidada = Number(data.saldo_restante) <= 0
     const idContratoPagado = cuentaACobrar.value.id_contrato
-
 
     if (cuentaLiquidada) {
       try {
@@ -619,16 +604,14 @@ async function confirmarPago() {
       }
     }
 
-
     const textoSaldo = cuentaLiquidada
       ? 'Cuenta liquidada (Al corriente) y medidor reiniciado a 0 L.'
       : `Saldo restante: $${formatearDinero(data.saldo_restante)}.`
 
-
     ultimoFolioGenerado.value = data.folio || ''
     mensajeExito.value = `Cobro registrado por $${formatearDinero(data.monto_pagado)} (${data.folio}). ${textoSaldo}`
     cuentaACobrar.value = null
-    await Promise.all([cargarDashboard(), cargarRecibos(), cargarMedidores(true)])
+    await Promise.all([cargarDashboard(), cargarRecibos(true), cargarMedidores(true)])
   } catch (e) {
     error.value = e.message
   } finally {
@@ -636,11 +619,10 @@ async function confirmarPago() {
   }
 }
 
-
 async function abrirUltimoRecibo() {
   if (!ultimoFolioGenerado.value) return
   if (recibos.value.length === 0) {
-    await cargarRecibos()
+    await cargarRecibos(true)
   }
   const encontrado = recibos.value.find((r) => r.folio_recibo === ultimoFolioGenerado.value)
   if (encontrado) {
@@ -650,16 +632,13 @@ async function abrirUltimoRecibo() {
   }
 }
 
-
 function abrirVistaRecibo(recibo) {
   reciboSeleccionado.value = recibo
 }
 
-
 function cerrarVistaRecibo() {
   reciboSeleccionado.value = null
 }
-
 
 function imprimirRecibo(recibo) {
   if (!recibo) return
@@ -669,12 +648,10 @@ function imprimirRecibo(recibo) {
     return
   }
 
-
   const saldoTexto =
     Number(recibo.saldo_actual_cuenta) > 0
       ? `$${formatearDinero(recibo.saldo_actual_cuenta)} MXN (Saldo pendiente)`
       : '$0.00 MXN (Al corriente)'
-
 
   const html = `<!DOCTYPE html>
 <html lang="es">
@@ -844,13 +821,11 @@ function imprimirRecibo(recibo) {
       </div>
     </div>
 
-
     <div class="body">
       <div class="status-strip">
         <span><strong>Fecha de pago:</strong> ${escaparHtml(recibo.fecha_pago)} · ${escaparHtml(recibo.hora_pago)} hrs</span>
         <span class="badge-paid">Pago Confirmado</span>
       </div>
-
 
       <div class="section-title">Datos del Titular y Toma</div>
       <div class="info-grid">
@@ -876,7 +851,6 @@ function imprimirRecibo(recibo) {
         </div>
       </div>
 
-
       <div class="section-title">Detalle del Movimiento</div>
       <table>
         <thead>
@@ -895,17 +869,14 @@ function imprimirRecibo(recibo) {
         </tbody>
       </table>
 
-
       <div class="total-box">
         <span class="label">TOTAL PAGADO</span>
         <span class="amount">$${formatearDinero(recibo.monto_pagado)} MXN</span>
       </div>
 
-
       <div class="saldo-note">
         <strong>Estado actual de la cuenta al momento de impresión:</strong> ${escaparHtml(saldoTexto)}
       </div>
-
 
       <div class="signatures">
         <div class="sig-line">
@@ -917,7 +888,6 @@ function imprimirRecibo(recibo) {
           Titular / Usuario del Servicio
         </div>
       </div>
-
 
       <div class="footer">
         Este comprobante digital valida el registro del pago en el sistema centralizado UNIKA.<br />
@@ -933,12 +903,10 @@ function imprimirRecibo(recibo) {
 </body>
 </html>`
 
-
   ventana.document.open()
   ventana.document.write(html)
   ventana.document.close()
 }
-
 
 const tituloSeccion = computed(() => {
   if (tabActiva.value === 'Debe') return 'Deudores'
@@ -946,7 +914,6 @@ const tituloSeccion = computed(() => {
   if (tabActiva.value === 'Abonos') return 'Abonos parciales'
   return 'Adeudos y pagos'
 })
-
 
 const padronFiltrado = computed(() => {
   return padron.value.filter((item) => {
@@ -956,9 +923,7 @@ const padronFiltrado = computed(() => {
       item.numero_cuenta.toLowerCase().includes(texto) ||
       (item.comunidad || '').toLowerCase().includes(texto)
 
-
     if (!coincideTexto) return false
-
 
     if (tabActiva.value === 'Todos') return true
     if (tabActiva.value === 'Al corriente') {
@@ -974,7 +939,6 @@ const padronFiltrado = computed(() => {
   })
 })
 
-
 const clientesFiltrados = computed(() => {
   const texto = busquedaClientes.value.toLowerCase().trim()
   if (!texto) return clientes.value
@@ -987,6 +951,22 @@ const clientesFiltrados = computed(() => {
   )
 })
 
+const etiquetaPeriodoRecibos = computed(() => {
+  const mes = mesReciboSeleccionado.value
+  const anio = anioReciboSeleccionado.value
+  const esMesEspecifico = typeof mes === 'number' || (mes !== 'todos' && mes !== 'auto' && !isNaN(Number(mes)))
+  const esAnioEspecifico = typeof anio === 'number' || (anio !== 'todos' && anio !== 'auto' && !isNaN(Number(anio)))
+
+  const nombreMes = esMesEspecifico ? NOMBRES_MESES[Number(mes) - 1] || '' : ''
+  if (nombreMes && esAnioEspecifico) return `${nombreMes} ${anio}`
+  if (nombreMes) return `${nombreMes} (todos los años)`
+  if (esAnioEspecifico) return `Año ${anio}`
+  return 'Todo el historial'
+})
+
+const filtroPeriodoActivo = computed(() => {
+  return mesReciboSeleccionado.value !== 'todos' || anioReciboSeleccionado.value !== 'todos'
+})
 
 const recibosFiltrados = computed(() => {
   const texto = busquedaRecibos.value.toLowerCase().trim()
@@ -994,10 +974,8 @@ const recibosFiltrados = computed(() => {
     const coincideMetodo =
       filtroMetodoRecibo.value === 'Todos' || r.metodo_pago === filtroMetodoRecibo.value
 
-
     if (!coincideMetodo) return false
     if (!texto) return true
-
 
     return (
       r.nombre_completo.toLowerCase().includes(texto) ||
@@ -1009,7 +987,6 @@ const recibosFiltrados = computed(() => {
   })
 })
 
-
 const medidoresFiltrados = computed(() => {
   const texto = busquedaMedidores.value.toLowerCase().trim()
   if (!texto) return medidores.value
@@ -1019,7 +996,6 @@ const medidoresFiltrados = computed(() => {
     (m.comunidad || '').toLowerCase().includes(texto)
   )
 })
-
 
 function textoEstado(item) {
   if (item.estado_adeudo === 'Al corriente' || Number(item.total_adeudado) <= 0) {
@@ -1031,7 +1007,6 @@ function textoEstado(item) {
   return 'Debe'
 }
 
-
 function claseEstado(item) {
   if (item.estado_adeudo === 'Al corriente' || Number(item.total_adeudado) <= 0) {
     return 'status-ok'
@@ -1042,20 +1017,17 @@ function claseEstado(item) {
   return 'status-debt'
 }
 
-
 function claseConsumo(estado) {
   if (estado === 'Excedido') return 'status-debt'
   if (estado === 'Cerca del límite') return 'status-pending'
   return 'status-ok'
 }
 
-
 function claseBarraConsumo(estado) {
   if (estado === 'Excedido') return 'bar-red'
   if (estado === 'Cerca del límite') return 'bar-amber'
   return 'bar-cyan'
 }
-
 
 function formatearDinero(valor) {
   return Number(valor || 0).toLocaleString('es-MX', {
@@ -1064,21 +1036,18 @@ function formatearDinero(valor) {
   })
 }
 
-
 function formatearLitros(valor) {
   return Number(valor || 0).toLocaleString('es-MX', {
     maximumFractionDigits: 0
   })
 }
 
-
 onMounted(() => {
   cargarDashboard()
   cargarClientes()
-  cargarRecibos()
+  cargarRecibos(true)
   cargarMedidores(true)
 })
-
 
 onUnmounted(() => {
   detenerRefrescoMedidores()
@@ -1088,7 +1057,6 @@ onUnmounted(() => {
   }
 })
 </script>
-
 
 <template>
   <div class="water-backdrop">
@@ -1118,7 +1086,6 @@ onUnmounted(() => {
           </div>
         </div>
 
-
         <nav class="sidebar-nav">
           <button
             class="nav-item"
@@ -1132,7 +1099,6 @@ onUnmounted(() => {
             </svg>
             <span>Adeudos</span>
           </button>
-
 
           <button
             class="nav-item"
@@ -1148,7 +1114,6 @@ onUnmounted(() => {
             <span>Clientes</span>
           </button>
 
-
           <button
             class="nav-item"
             :class="{ active: seccionActiva === 'recibos' }"
@@ -1160,7 +1125,6 @@ onUnmounted(() => {
             </svg>
             <span>Recibos</span>
           </button>
-
 
           <button
             class="nav-item"
@@ -1178,14 +1142,12 @@ onUnmounted(() => {
         </nav>
       </div>
 
-
       <!-- Ondas decorativas sutiles -->
       <svg class="sidebar-waves" viewBox="0 0 240 90" preserveAspectRatio="none">
         <path d="M0 30 Q 40 10 80 30 T 160 30 T 240 30" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="2" />
         <path d="M0 50 Q 40 30 80 50 T 160 50 T 240 50" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="2" />
         <path d="M0 70 Q 40 50 80 70 T 160 70 T 240 70" fill="none" stroke="rgba(255,255,255,0.05)" stroke-width="2" />
       </svg>
-
 
       <div class="sidebar-footer">
         <div class="admin-profile">
@@ -1195,7 +1157,6 @@ onUnmounted(() => {
         <button class="btn-logout" @click="cerrarSesion">Cerrar sesión</button>
       </div>
     </aside>
-
 
     <!-- Área principal -->
     <main class="main-area">
@@ -1209,7 +1170,6 @@ onUnmounted(() => {
             </svg>
             <h1 class="hero-title">{{ tituloSeccion }}</h1>
           </div>
-
 
           <div class="kpi-grid">
             <div v-if="tabActiva !== 'Al corriente'" class="kpi-card kpi-coral">
@@ -1233,7 +1193,6 @@ onUnmounted(() => {
               </div>
             </div>
 
-
             <div v-if="tabActiva === 'Abonos'" class="kpi-card kpi-amber">
               <div class="kpi-icon-circle icon-amber">
                 <svg viewBox="0 0 64 64" class="drop-svg">
@@ -1255,7 +1214,6 @@ onUnmounted(() => {
               </div>
             </div>
 
-
             <div v-else-if="tabActiva !== 'Debe'" class="kpi-card kpi-mint">
               <div class="kpi-icon-circle icon-mint">
                 <svg viewBox="0 0 64 64" class="drop-svg">
@@ -1276,7 +1234,6 @@ onUnmounted(() => {
                 <div class="kpi-sub">de {{ resumen.total_tomas }} cuentas registradas</div>
               </div>
             </div>
-
 
             <div class="kpi-card kpi-cyan">
               <div class="kpi-icon-circle icon-cyan">
@@ -1301,7 +1258,6 @@ onUnmounted(() => {
           </div>
         </section>
 
-
         <div v-if="mensajeExito" class="alert-success alert-row">
           <span>{{ mensajeExito }}</span>
           <button v-if="ultimoFolioGenerado" class="btn-alert-receipt" @click="abrirUltimoRecibo">
@@ -1309,7 +1265,6 @@ onUnmounted(() => {
           </button>
         </div>
         <div v-if="error" class="alert-error">{{ error }}</div>
-
 
         <section class="table-card">
           <div class="controls-bar">
@@ -1331,7 +1286,6 @@ onUnmounted(() => {
               </button>
             </div>
 
-
             <div class="search-wrap">
               <input v-model="busqueda" type="text" class="search-input" placeholder="Buscar cliente o cuenta..." />
               <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -1341,13 +1295,11 @@ onUnmounted(() => {
             </div>
           </div>
 
-
           <div class="table-scroll">
             <div v-if="cargando" class="empty-msg">Cargando registros desde MySQL...</div>
             <div v-else-if="padronFiltrado.length === 0" class="empty-msg">
               No hay registros en esta categoría.
             </div>
-
 
             <table v-else>
               <thead>
@@ -1407,7 +1359,6 @@ onUnmounted(() => {
         </section>
       </template>
 
-
       <!-- ==================== MÓDULO 2: CLIENTES REGISTRADOS ==================== -->
       <template v-else-if="seccionActiva === 'clientes'">
         <section class="hero-header">
@@ -1420,7 +1371,6 @@ onUnmounted(() => {
               {{ tabClientes === 'lista' ? 'Clientes registrados' : 'Registrar nuevo cliente' }}
             </h1>
           </div>
-
 
           <div class="kpi-grid kpi-grid-two">
             <div class="kpi-card kpi-mint">
@@ -1447,7 +1397,6 @@ onUnmounted(() => {
               </div>
             </div>
 
-
             <div class="kpi-card kpi-cyan">
               <div class="kpi-icon-circle icon-cyan">
                 <svg viewBox="0 0 64 64" class="drop-svg">
@@ -1471,10 +1420,8 @@ onUnmounted(() => {
           </div>
         </section>
 
-
         <div v-if="exitoClientes" class="alert-success">{{ exitoClientes }}</div>
         <div v-if="errorClientes" class="alert-error">{{ errorClientes }}</div>
-
 
         <section class="table-card">
           <div class="controls-bar">
@@ -1491,7 +1438,6 @@ onUnmounted(() => {
               </button>
             </div>
 
-
             <div v-if="tabClientes === 'lista'" class="search-wrap">
               <input v-model="busquedaClientes" type="text" class="search-input" placeholder="Buscar cliente, cuenta o teléfono..." />
               <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -1500,19 +1446,16 @@ onUnmounted(() => {
               </svg>
             </div>
 
-
             <div v-else class="next-account-badge">
               Cuenta a asignar: <strong>{{ resumenClientes.siguiente_cuenta }}</strong>
             </div>
           </div>
-
 
           <div v-if="tabClientes === 'lista'" class="table-scroll">
             <div v-if="cargandoClientes" class="empty-msg">Cargando padrón de clientes...</div>
             <div v-else-if="clientesFiltrados.length === 0" class="empty-msg">
               No se encontraron clientes con ese criterio.
             </div>
-
 
             <table v-else>
               <thead>
@@ -1554,7 +1497,6 @@ onUnmounted(() => {
             </table>
           </div>
 
-
           <form v-else class="client-form" @submit.prevent="registrarNuevoCliente">
             <div class="form-grid">
               <div class="form-field">
@@ -1562,12 +1504,10 @@ onUnmounted(() => {
                 <input id="cli-nombre" v-model="nuevoCliente.nombre_completo" type="text" placeholder="Ej. Pedro Sánchez Morales" required />
               </div>
 
-
               <div class="form-field">
                 <label for="cli-correo">Correo o usuario *</label>
                 <input id="cli-correo" v-model="nuevoCliente.correo_usuario" type="text" placeholder="Ej. pedro.sanchez@ejido.local" required />
               </div>
-
 
               <div class="form-field">
                 <label for="cli-comunidad">Comunidad *</label>
@@ -1578,18 +1518,15 @@ onUnmounted(() => {
                 </select>
               </div>
 
-
               <div class="form-field">
                 <label for="cli-tel">Teléfono</label>
                 <input id="cli-tel" v-model="nuevoCliente.telefono" type="text" placeholder="Ej. 4811234567" />
               </div>
 
-
               <div class="form-field form-field-full">
                 <label for="cli-dir">Domicilio de la toma</label>
                 <input id="cli-dir" v-model="nuevoCliente.direccion_domicilio" type="text" placeholder="Ej. Calle Morelos #24, Ejido El Lobo" />
               </div>
-
 
               <div class="form-field">
                 <label for="cli-pass">Contraseña de acceso *</label>
@@ -1608,7 +1545,6 @@ onUnmounted(() => {
                 </div>
               </div>
 
-
               <div class="form-field">
                 <label for="cli-meses">Estado inicial de cuota</label>
                 <select id="cli-meses" v-model.number="nuevoCliente.meses_adeudo_inicial">
@@ -1619,7 +1555,6 @@ onUnmounted(() => {
                 </select>
               </div>
             </div>
-
 
             <div class="form-actions">
               <button type="button" class="btn-cancel" @click="tabClientes = 'lista'" :disabled="guardandoCliente">
@@ -1633,7 +1568,6 @@ onUnmounted(() => {
         </section>
       </template>
 
-
       <!-- ==================== MÓDULO 3: RECIBOS GENERADOS ==================== -->
       <template v-else-if="seccionActiva === 'recibos'">
         <section class="hero-header">
@@ -1642,9 +1576,13 @@ onUnmounted(() => {
               <path d="M0,160 C260,80 480,220 760,110 C980,25 1100,90 1200,50 L1200,220 L0,220 Z" fill="rgba(56, 189, 248, 0.16)" />
               <path d="M0,190 C320,120 620,240 900,140 C1060,85 1140,120 1200,95 L1200,220 L0,220 Z" fill="rgba(103, 232, 249, 0.18)" />
             </svg>
-            <h1 class="hero-title">Total de recibos generados</h1>
+            <div class="hero-row-iot">
+              <h1 class="hero-title">Recibos generados</h1>
+              <span class="period-pill-hero">
+                Periodo: <strong>{{ etiquetaPeriodoRecibos }}</strong>
+              </span>
+            </div>
           </div>
-
 
           <div class="kpi-grid kpi-grid-two">
             <div class="kpi-card kpi-cyan">
@@ -1662,15 +1600,13 @@ onUnmounted(() => {
                 </svg>
               </div>
               <div class="kpi-info">
-                <div class="kpi-label">Total de recibos</div>
+                <div class="kpi-label">Recibos en el periodo</div>
                 <div class="kpi-value">{{ resumenRecibos.total_recibos }}</div>
                 <div class="kpi-sub">
-                  en {{ resumenRecibos.total_comunidades }}
-                  {{ resumenRecibos.total_comunidades === 1 ? 'comunidad' : 'comunidades' }}
+                  {{ etiquetaPeriodoRecibos }} · {{ resumenRecibos.total_recibos_historico || resumenRecibos.total_recibos }} en total histórico
                 </div>
               </div>
             </div>
-
 
             <div class="kpi-card kpi-mint">
               <div class="kpi-icon-circle icon-mint">
@@ -1687,23 +1623,60 @@ onUnmounted(() => {
                 </svg>
               </div>
               <div class="kpi-info">
-                <div class="kpi-label">Total recaudado</div>
+                <div class="kpi-label">Recaudado en el periodo</div>
                 <div class="kpi-value">${{ formatearDinero(resumenRecibos.monto_total_recaudado) }}</div>
-                <div class="kpi-sub">{{ resumenRecibos.recibos_mes }} recibos emitidos este mes</div>
+                <div class="kpi-sub">correspondiente a {{ etiquetaPeriodoRecibos }}</div>
               </div>
             </div>
           </div>
         </section>
 
-
         <div v-if="errorRecibos" class="alert-error">{{ errorRecibos }}</div>
 
-
         <section class="table-card">
+          <!-- Barra de filtro por Mes y Año -->
+          <div class="period-filter-bar">
+            <div class="period-selects">
+              <div class="period-field">
+                <label for="rec-mes">Mes</label>
+                <select id="rec-mes" v-model="mesReciboSeleccionado" @change="cargarRecibos(false)">
+                  <option value="todos">Todos los meses</option>
+                  <option v-for="(nombre, idx) in NOMBRES_MESES" :key="nombre" :value="idx + 1">
+                    {{ nombre }}
+                  </option>
+                </select>
+              </div>
+
+              <div class="period-field">
+                <label for="rec-anio">Año</label>
+                <select id="rec-anio" v-model="anioReciboSeleccionado" @change="cargarRecibos(false)">
+                  <option value="todos">Todos los años</option>
+                  <option v-for="anio in aniosDisponiblesRecibos" :key="anio" :value="anio">
+                    {{ anio }}
+                  </option>
+                </select>
+              </div>
+            </div>
+
+            <div class="period-quick-actions">
+              <button type="button" class="btn-period-chip" @click="verRecibosMesActual">
+                Mes actual
+              </button>
+              <button
+                v-if="filtroPeriodoActivo"
+                type="button"
+                class="btn-period-chip btn-period-all"
+                @click="verTodosLosRecibos"
+              >
+                Ver todo el historial
+              </button>
+            </div>
+          </div>
+
           <div class="controls-bar">
             <div class="pill-tabs">
               <button class="pill-tab" :class="{ active: filtroMetodoRecibo === 'Todos' }" @click="filtroMetodoRecibo = 'Todos'">
-                Todos los recibos
+                Todos los métodos
               </button>
               <button class="pill-tab" :class="{ active: filtroMetodoRecibo === 'Efectivo' }" @click="filtroMetodoRecibo = 'Efectivo'">
                 Efectivo
@@ -1712,7 +1685,6 @@ onUnmounted(() => {
                 Transferencia
               </button>
             </div>
-
 
             <div class="search-wrap">
               <input v-model="busquedaRecibos" type="text" class="search-input" placeholder="Buscar folio, cliente o cuenta..." />
@@ -1723,13 +1695,14 @@ onUnmounted(() => {
             </div>
           </div>
 
-
           <div class="table-scroll">
-            <div v-if="cargandoRecibos" class="empty-msg">Cargando historial de recibos...</div>
-            <div v-else-if="recibosFiltrados.length === 0" class="empty-msg">
-              Aún no hay recibos registrados con ese filtro.
+            <div v-if="cargandoRecibos" class="empty-msg">Cargando recibos de {{ etiquetaPeriodoRecibos }}...</div>
+            <div v-else-if="recibosFiltrados.length === 0" class="empty-msg empty-period">
+              <p>No se encontraron recibos en <strong>{{ etiquetaPeriodoRecibos }}</strong> con ese criterio.</p>
+              <button v-if="filtroPeriodoActivo" type="button" class="btn-period-chip btn-period-all" @click="verTodosLosRecibos">
+                Mostrar todo el historial
+              </button>
             </div>
-
 
             <table v-else>
               <thead>
@@ -1779,7 +1752,6 @@ onUnmounted(() => {
         </section>
       </template>
 
-
       <!-- ==================== MÓDULO 4: MEDIDORES IoT (BLOQUE 5) ==================== -->
       <template v-else>
         <section class="hero-header">
@@ -1796,7 +1768,6 @@ onUnmounted(() => {
               </span>
             </div>
           </div>
-
 
           <div class="kpi-grid">
             <div class="kpi-card kpi-cyan">
@@ -1820,7 +1791,6 @@ onUnmounted(() => {
               </div>
             </div>
 
-
             <div class="kpi-card kpi-coral">
               <div class="kpi-icon-circle icon-coral">
                 <svg viewBox="0 0 64 64" class="drop-svg">
@@ -1841,7 +1811,6 @@ onUnmounted(() => {
                 <div class="kpi-sub">superaron {{ formatearLitros(configMedidores.limite_litros_mes) }} L</div>
               </div>
             </div>
-
 
             <div class="kpi-card kpi-amber">
               <div class="kpi-icon-circle icon-amber">
@@ -1866,10 +1835,8 @@ onUnmounted(() => {
           </div>
         </section>
 
-
         <div v-if="exitoMedidores" class="alert-success">{{ exitoMedidores }}</div>
         <div v-if="errorMedidores" class="alert-error">{{ errorMedidores }}</div>
-
 
         <!-- Barra de configuración de tarifa IoT + Switch de transmisión en vivo -->
         <section class="iot-config-card">
@@ -1887,7 +1854,6 @@ onUnmounted(() => {
             </button>
           </div>
 
-
           <div class="iot-live-controls">
             <button
               class="btn-stream"
@@ -1898,7 +1864,6 @@ onUnmounted(() => {
             </button>
           </div>
         </section>
-
 
         <!-- Lista de medidores con barra de agua y controles de simulación -->
         <section class="table-card">
@@ -1918,10 +1883,8 @@ onUnmounted(() => {
             </div>
           </div>
 
-
           <div v-if="cargandoMedidores" class="empty-msg">Cargando telemetría desde MySQL...</div>
           <div v-else-if="medidoresFiltrados.length === 0" class="empty-msg">No se encontraron tomas.</div>
-
 
           <div v-else class="meter-grid">
             <article v-for="m in medidoresFiltrados" :key="m.id_contrato" class="meter-card">
@@ -1941,7 +1904,6 @@ onUnmounted(() => {
                   {{ m.estado_consumo }}
                 </span>
               </div>
-
 
               <!-- Barra de nivel de agua -->
               <div class="meter-progress-wrap">
@@ -1968,7 +1930,6 @@ onUnmounted(() => {
                 </div>
               </div>
 
-
               <!-- Controles de inyección rápida de litros -->
               <div class="meter-actions">
                 <button
@@ -1993,7 +1954,6 @@ onUnmounted(() => {
                   +5,000 L
                 </button>
 
-
                 <div class="custom-liters">
                   <input
                     v-model="litrosPersonalizados[m.id_contrato]"
@@ -2010,7 +1970,6 @@ onUnmounted(() => {
                   </button>
                 </div>
 
-
                 <button
                   class="btn-reset-meter"
                   :disabled="enviandoLecturaId === m.id_contrato"
@@ -2022,7 +1981,6 @@ onUnmounted(() => {
               </div>
             </article>
           </div>
-
 
           <!-- Feed de telemetría reciente -->
           <div class="telemetry-panel">
@@ -2047,7 +2005,6 @@ onUnmounted(() => {
       </template>
     </main>
 
-
     <!-- Modal de cobro por mes o abono libre -->
     <div v-if="cuentaACobrar" class="modal-overlay" @click.self="cerrarModalCobro">
       <div class="modal-card">
@@ -2059,7 +2016,6 @@ onUnmounted(() => {
           </p>
         </div>
 
-
         <div class="mode-switch">
           <button type="button" class="mode-btn" :class="{ active: tipoCobro === 'meses' }" @click="tipoCobro = 'meses'">
             Seleccionar mes(es)
@@ -2069,7 +2025,6 @@ onUnmounted(() => {
           </button>
         </div>
 
-
         <div v-if="tipoCobro === 'meses'" class="months-box">
           <div class="months-header">
             <span>Meses pendientes (${{ formatearDinero(cuentaACobrar.cuota_fija_aplicada) }}/mes)</span>
@@ -2078,14 +2033,12 @@ onUnmounted(() => {
             </button>
           </div>
 
-
           <label v-for="mes in mesesDisponibles" :key="mes" class="month-option">
             <input type="checkbox" :value="mes" v-model="mesesSeleccionados" />
             <span>{{ mes }}</span>
             <span class="month-price">${{ formatearDinero(cuentaACobrar.cuota_fija_aplicada) }}</span>
           </label>
         </div>
-
 
         <div v-else class="abono-box">
           <label class="modal-label">Cantidad a abonar ($ MXN)</label>
@@ -2099,11 +2052,9 @@ onUnmounted(() => {
             placeholder="Ej. 50.00"
           />
 
-
           <label class="modal-label">Nota o mes de referencia (opcional)</label>
           <input v-model="notaAbono" type="text" class="modal-input" placeholder="Ej. Abono a cuenta de Octubre" />
         </div>
-
 
         <div class="modal-details">
           <div>
@@ -2116,13 +2067,11 @@ onUnmounted(() => {
           </div>
         </div>
 
-
         <label class="modal-label">Método de pago</label>
         <select v-model="metodoPago" class="modal-select">
           <option value="Efectivo">Efectivo en caja</option>
           <option value="Transferencia">Transferencia bancaria</option>
         </select>
-
 
         <div class="modal-actions">
           <button class="btn-cancel" @click="cerrarModalCobro" :disabled="procesandoPago">Cancelar</button>
@@ -2132,7 +2081,6 @@ onUnmounted(() => {
         </div>
       </div>
     </div>
-
 
     <!-- Modal de Vista Previa e Impresión de Recibo PDF -->
     <div v-if="reciboSeleccionado" class="modal-overlay" @click.self="cerrarVistaRecibo">
@@ -2148,13 +2096,11 @@ onUnmounted(() => {
           </div>
         </div>
 
-
         <div class="receipt-body">
           <div class="receipt-meta">
             <span>Emitido: <strong>{{ reciboSeleccionado.fecha_emision }}</strong></span>
             <span class="receipt-confirmed">✓ Pago confirmado</span>
           </div>
-
 
           <div class="receipt-info-grid">
             <div>
@@ -2183,12 +2129,10 @@ onUnmounted(() => {
             </div>
           </div>
 
-
           <div class="receipt-total-bar">
             <span>Total pagado</span>
             <strong>${{ formatearDinero(reciboSeleccionado.monto_pagado) }} MXN</strong>
           </div>
-
 
           <div class="receipt-extra">
             <span>Atendido por: <strong>{{ reciboSeleccionado.cajero_nombre }}</strong></span>
@@ -2204,7 +2148,6 @@ onUnmounted(() => {
             </span>
           </div>
 
-
           <div class="modal-actions">
             <button class="btn-cancel" @click="cerrarVistaRecibo">Cerrar</button>
             <button class="btn-confirm" @click="imprimirRecibo(reciboSeleccionado)">
@@ -2216,7 +2159,6 @@ onUnmounted(() => {
     </div>
   </div>
 </template>
-
 
 <style scoped>
 /* Fondo acuático translúcido */
@@ -2232,7 +2174,6 @@ onUnmounted(() => {
     radial-gradient(circle at 28% 82%, rgba(224, 242, 254, 0.75) 0%, transparent 40%),
     linear-gradient(135deg, #c2f0fb 0%, #99e2f5 48%, #b8effb 100%);
 }
-
 
 /* Sidebar oscuro flotante */
 .sidebar {
@@ -2250,14 +2191,12 @@ onUnmounted(() => {
   box-shadow: 0 18px 36px rgba(8, 27, 51, 0.25);
 }
 
-
 .brand-row {
   display: flex;
   align-items: center;
   gap: 12px;
   padding: 4px 6px 28px;
 }
-
 
 .logo-drop-wrap {
   width: 44px;
@@ -2268,12 +2207,10 @@ onUnmounted(() => {
   filter: drop-shadow(0 0 10px rgba(6, 182, 212, 0.65));
 }
 
-
 .drop-svg {
   width: 100%;
   height: 100%;
 }
-
 
 .brand-text {
   display: flex;
@@ -2284,13 +2221,11 @@ onUnmounted(() => {
   letter-spacing: -0.01em;
 }
 
-
 .sidebar-nav {
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
-
 
 .nav-item {
   width: 100%;
@@ -2308,12 +2243,10 @@ onUnmounted(() => {
   transition: all 0.2s ease;
 }
 
-
 .nav-item:hover {
   color: #ffffff;
   background: rgba(255, 255, 255, 0.06);
 }
-
 
 .nav-item.active {
   background: linear-gradient(90deg, #06b6d4 0%, #22d3ee 100%);
@@ -2322,13 +2255,11 @@ onUnmounted(() => {
   box-shadow: 0 6px 18px rgba(6, 182, 212, 0.45);
 }
 
-
 .nav-icon {
   width: 20px;
   height: 20px;
   flex-shrink: 0;
 }
-
 
 .sidebar-waves {
   position: absolute;
@@ -2339,7 +2270,6 @@ onUnmounted(() => {
   pointer-events: none;
 }
 
-
 .sidebar-footer {
   position: relative;
   z-index: 2;
@@ -2347,14 +2277,12 @@ onUnmounted(() => {
   border-top: 1px solid rgba(255, 255, 255, 0.1);
 }
 
-
 .admin-profile {
   display: flex;
   align-items: center;
   gap: 10px;
   margin-bottom: 14px;
 }
-
 
 .admin-avatar {
   width: 34px;
@@ -2370,14 +2298,12 @@ onUnmounted(() => {
   flex-shrink: 0;
 }
 
-
 .admin-name {
   font-size: 0.84rem;
   color: #e2e8f0;
   font-weight: 500;
   line-height: 1.25;
 }
-
 
 .btn-logout {
   width: 100%;
@@ -2392,13 +2318,11 @@ onUnmounted(() => {
   transition: all 0.2s;
 }
 
-
 .btn-logout:hover {
   background: #ef4444;
   border-color: #ef4444;
   color: #ffffff;
 }
-
 
 /* Contenido principal */
 .main-area {
@@ -2409,13 +2333,11 @@ onUnmounted(() => {
   gap: 20px;
 }
 
-
 /* Hero Banner + KPIs */
 .hero-header {
   position: relative;
   padding-bottom: 10px;
 }
-
 
 .hero-bg {
   position: relative;
@@ -2426,7 +2348,6 @@ onUnmounted(() => {
   box-shadow: 0 14px 30px rgba(11, 36, 71, 0.18);
 }
 
-
 .hero-waves {
   position: absolute;
   inset: 0;
@@ -2434,7 +2355,6 @@ onUnmounted(() => {
   height: 100%;
   pointer-events: none;
 }
-
 
 .hero-row-iot {
   position: relative;
@@ -2446,7 +2366,6 @@ onUnmounted(() => {
   gap: 12px;
 }
 
-
 .hero-title {
   position: relative;
   z-index: 2;
@@ -2455,7 +2374,6 @@ onUnmounted(() => {
   font-weight: 700;
   letter-spacing: -0.02em;
 }
-
 
 .live-indicator {
   display: inline-flex;
@@ -2470,13 +2388,11 @@ onUnmounted(() => {
   font-weight: 600;
 }
 
-
 .live-indicator.active {
   background: rgba(16, 185, 129, 0.25);
   border-color: #6ee7b7;
   color: #d1fae5;
 }
-
 
 .live-dot {
   width: 9px;
@@ -2485,12 +2401,10 @@ onUnmounted(() => {
   background: #38bdf8;
 }
 
-
 .live-indicator.active .live-dot {
   background: #34d399;
   box-shadow: 0 0 10px #34d399;
 }
-
 
 .kpi-grid {
   position: relative;
@@ -2502,11 +2416,9 @@ onUnmounted(() => {
   padding: 0 22px;
 }
 
-
 .kpi-grid-two {
   max-width: 720px;
 }
-
 
 .kpi-card {
   display: flex;
@@ -2523,7 +2435,6 @@ onUnmounted(() => {
   overflow: hidden;
 }
 
-
 .kpi-card::after {
   content: '';
   position: absolute;
@@ -2534,12 +2445,10 @@ onUnmounted(() => {
   border-radius: 4px 4px 0 0;
 }
 
-
 .kpi-coral::after { background: linear-gradient(90deg, #fda4af, #f87171); }
 .kpi-mint::after { background: linear-gradient(90deg, #6ee7b7, #10b981); }
 .kpi-cyan::after { background: linear-gradient(90deg, #7dd3fc, #0ea5e9); }
 .kpi-amber::after { background: linear-gradient(90deg, #fde047, #f59e0b); }
-
 
 .kpi-icon-circle {
   width: 64px;
@@ -2552,17 +2461,14 @@ onUnmounted(() => {
   flex-shrink: 0;
 }
 
-
 .icon-coral { background: radial-gradient(circle, rgba(254, 202, 202, 0.75), rgba(254, 226, 226, 0.35)); }
 .icon-mint { background: radial-gradient(circle, rgba(167, 243, 208, 0.75), rgba(209, 250, 229, 0.35)); }
 .icon-cyan { background: radial-gradient(circle, rgba(186, 230, 253, 0.8), rgba(224, 242, 254, 0.35)); }
 .icon-amber { background: radial-gradient(circle, rgba(254, 240, 138, 0.85), rgba(254, 249, 195, 0.4)); }
 
-
 .kpi-label { font-size: 0.86rem; font-weight: 700; color: #1e293b; margin-bottom: 4px; }
 .kpi-value { font-size: 1.95rem; font-weight: 800; color: #0f172a; line-height: 1.1; margin-bottom: 4px; }
 .kpi-sub { font-size: 0.8rem; color: #475569; }
-
 
 /* Alertas */
 .alert-success {
@@ -2575,9 +2481,7 @@ onUnmounted(() => {
   font-weight: 500;
 }
 
-
 .alert-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
-
 
 .btn-alert-receipt {
   background: #15803d;
@@ -2590,7 +2494,6 @@ onUnmounted(() => {
   cursor: pointer;
 }
 
-
 .alert-error {
   background: rgba(254, 226, 226, 0.92);
   color: #991b1b;
@@ -2600,6 +2503,117 @@ onUnmounted(() => {
   font-size: 0.9rem;
 }
 
+/* Filtro de periodo (Mes y Año) en Recibos */
+.period-pill-hero {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: #e0f2fe;
+  padding: 7px 15px;
+  border-radius: 999px;
+  font-size: 0.84rem;
+}
+
+.period-pill-hero strong {
+  color: #ffffff;
+}
+
+.period-filter-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 14px 16px;
+  margin-bottom: 18px;
+  border-radius: 16px;
+  background: #f0f9ff;
+  border: 1px solid #bae6fd;
+}
+
+.period-selects {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.period-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.period-field label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #0369a1;
+}
+
+.period-field select {
+  min-width: 165px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 0.88rem;
+  font-weight: 600;
+  outline: none;
+  cursor: pointer;
+}
+
+.period-field select:focus {
+  border-color: #06b6d4;
+  box-shadow: 0 0 0 3px rgba(6, 182, 212, 0.15);
+}
+
+.period-quick-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.btn-period-chip {
+  padding: 9px 14px;
+  border-radius: 10px;
+  border: 1px solid #7dd3fc;
+  background: #ffffff;
+  color: #0369a1;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.btn-period-chip:hover {
+  background: #0284c7;
+  color: #ffffff;
+  border-color: #0284c7;
+}
+
+.btn-period-all {
+  background: #0d213d;
+  border-color: #0d213d;
+  color: #ffffff;
+}
+
+.btn-period-all:hover {
+  background: #125b78;
+  border-color: #125b78;
+}
+
+.empty-period {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
 
 /* Barra de configuración IoT */
 .iot-config-card {
@@ -2616,14 +2630,12 @@ onUnmounted(() => {
   gap: 16px;
 }
 
-
 .iot-config-fields {
   display: flex;
   align-items: flex-end;
   flex-wrap: wrap;
   gap: 14px;
 }
-
 
 .iot-field label {
   display: block;
@@ -2632,7 +2644,6 @@ onUnmounted(() => {
   color: #475569;
   margin-bottom: 5px;
 }
-
 
 .iot-field input {
   width: 170px;
@@ -2646,12 +2657,10 @@ onUnmounted(() => {
   outline: none;
 }
 
-
 .iot-field input:focus {
   border-color: #06b6d4;
   background: #ffffff;
 }
-
 
 .btn-save-cfg {
   padding: 10px 16px;
@@ -2664,11 +2673,9 @@ onUnmounted(() => {
   cursor: pointer;
 }
 
-
 .btn-save-cfg:hover {
   background: #125b78;
 }
-
 
 .btn-stream {
   padding: 11px 18px;
@@ -2682,12 +2689,10 @@ onUnmounted(() => {
   box-shadow: 0 6px 16px rgba(6, 182, 212, 0.35);
 }
 
-
 .btn-stream.streaming {
   background: linear-gradient(90deg, #ef4444 0%, #dc2626 100%);
   box-shadow: 0 6px 16px rgba(239, 68, 68, 0.35);
 }
-
 
 /* Tarjeta principal */
 .table-card {
@@ -2700,7 +2705,6 @@ onUnmounted(() => {
   flex: 1;
 }
 
-
 .controls-bar {
   display: flex;
   justify-content: space-between;
@@ -2710,11 +2714,9 @@ onUnmounted(() => {
   margin-bottom: 22px;
 }
 
-
 .iot-subtitle { font-size: 1.12rem; font-weight: 700; color: #0f172a; }
 .iot-subnote { font-size: 0.82rem; color: #64748b; margin-top: 2px; }
 .iot-subnote code { background: #e0f2fe; color: #0369a1; padding: 2px 6px; border-radius: 6px; font-weight: 600; }
-
 
 /* Grid de medidores */
 .meter-grid {
@@ -2723,7 +2725,6 @@ onUnmounted(() => {
   gap: 16px;
   margin-bottom: 24px;
 }
-
 
 .meter-card {
   background: #f8fafc;
@@ -2735,7 +2736,6 @@ onUnmounted(() => {
   gap: 14px;
 }
 
-
 .meter-top {
   display: flex;
   justify-content: space-between;
@@ -2743,13 +2743,11 @@ onUnmounted(() => {
   gap: 10px;
 }
 
-
 .meter-progress-wrap {
   display: flex;
   flex-direction: column;
   gap: 7px;
 }
-
 
 .meter-numbers {
   display: flex;
@@ -2759,12 +2757,10 @@ onUnmounted(() => {
   color: #475569;
 }
 
-
 .meter-numbers strong {
   font-size: 1.15rem;
   color: #0b2447;
 }
-
 
 .progress-track {
   width: 100%;
@@ -2774,18 +2770,15 @@ onUnmounted(() => {
   overflow: hidden;
 }
 
-
 .progress-fill {
   height: 100%;
   border-radius: 999px;
   transition: width 0.45s ease, background 0.3s ease;
 }
 
-
 .bar-cyan { background: linear-gradient(90deg, #06b6d4, #22d3ee); }
 .bar-amber { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
 .bar-red { background: linear-gradient(90deg, #ef4444, #f87171); }
-
 
 .meter-footer-info {
   display: flex;
@@ -2796,11 +2789,9 @@ onUnmounted(() => {
   font-size: 0.79rem;
 }
 
-
 .excess-alert { color: #b91c1c; }
 .normal-note { color: #475569; }
 .adeudo-chip { background: #e0f2fe; color: #0369a1; padding: 3px 9px; border-radius: 8px; }
-
 
 .meter-actions {
   display: flex;
@@ -2810,7 +2801,6 @@ onUnmounted(() => {
   padding-top: 4px;
   border-top: 1px dashed #cbd5e1;
 }
-
 
 .btn-pulse {
   padding: 6px 11px;
@@ -2823,13 +2813,11 @@ onUnmounted(() => {
   cursor: pointer;
 }
 
-
 .btn-pulse:hover:not(:disabled) {
   background: #0284c7;
   color: #ffffff;
   border-color: #0284c7;
 }
-
 
 .btn-pulse-high {
   background: #fef3c7;
@@ -2837,20 +2825,17 @@ onUnmounted(() => {
   color: #b45309;
 }
 
-
 .btn-pulse-high:hover:not(:disabled) {
   background: #f59e0b;
   color: #ffffff;
   border-color: #f59e0b;
 }
 
-
 .custom-liters {
   display: inline-flex;
   align-items: center;
   gap: 4px;
 }
-
 
 .custom-liters input {
   width: 78px;
@@ -2860,7 +2845,6 @@ onUnmounted(() => {
   font-size: 0.78rem;
   outline: none;
 }
-
 
 .btn-send-custom {
   padding: 6px 10px;
@@ -2873,9 +2857,7 @@ onUnmounted(() => {
   cursor: pointer;
 }
 
-
 .btn-send-custom:disabled { opacity: 0.45; cursor: not-allowed; }
-
 
 .btn-reset-meter {
   margin-left: auto;
@@ -2889,12 +2871,10 @@ onUnmounted(() => {
   cursor: pointer;
 }
 
-
 .btn-reset-meter:hover {
   border-color: #ef4444;
   color: #b91c1c;
 }
-
 
 /* Panel de telemetría reciente */
 .telemetry-panel {
@@ -2903,7 +2883,6 @@ onUnmounted(() => {
   border-radius: 16px;
   padding: 16px 18px;
 }
-
 
 .telemetry-header {
   display: flex;
@@ -2916,7 +2895,6 @@ onUnmounted(() => {
   color: #bae6fd;
 }
 
-
 .telemetry-header code {
   background: rgba(255, 255, 255, 0.14);
   color: #67e8f9;
@@ -2924,13 +2902,11 @@ onUnmounted(() => {
   border-radius: 6px;
 }
 
-
 .telemetry-empty {
   font-size: 0.84rem;
   color: #94a3b8;
   padding: 8px 0;
 }
-
 
 .telemetry-list {
   display: flex;
@@ -2939,7 +2915,6 @@ onUnmounted(() => {
   max-height: 210px;
   overflow-y: auto;
 }
-
 
 .telemetry-row {
   display: flex;
@@ -2952,16 +2927,13 @@ onUnmounted(() => {
   font-size: 0.82rem;
 }
 
-
 .tel-time { font-family: monospace; color: #67e8f9; }
 .tel-user { color: #f8fafc; font-weight: 500; }
 .tel-liters { color: #34d399; margin-left: auto; }
 .tel-origin { color: #94a3b8; font-size: 0.76rem; }
 
-
 /* Controles de pestañas y tablas */
 .pill-tabs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-
 
 .pill-tab {
   display: inline-flex;
@@ -2978,9 +2950,7 @@ onUnmounted(() => {
   transition: all 0.18s ease;
 }
 
-
 .pill-tab:hover { background: #e0f2fe; color: #0c4a6e; }
-
 
 .pill-tab.active {
   background: linear-gradient(90deg, #125b78, #1a7a9b);
@@ -2989,16 +2959,12 @@ onUnmounted(() => {
   box-shadow: 0 4px 12px rgba(18, 91, 120, 0.28);
 }
 
-
 .tab-badge { background: #f59e0b; color: #ffffff; font-size: 0.72rem; font-weight: 700; padding: 2px 7px; border-radius: 999px; }
 .pill-tab.active .tab-badge { background: rgba(255, 255, 255, 0.25); }
 
-
 .next-account-badge { background: #e0f2fe; color: #0c4a6e; border: 1px solid #bae6fd; padding: 8px 14px; border-radius: 999px; font-size: 0.84rem; }
 
-
 .search-wrap { position: relative; min-width: 250px; }
-
 
 .search-input {
   width: 100%;
@@ -3012,17 +2978,14 @@ onUnmounted(() => {
   transition: all 0.2s;
 }
 
-
 .search-input:focus { background: #ffffff; border-color: #06b6d4; box-shadow: 0 0 0 3px rgba(6, 182, 212, 0.15); }
 .search-icon { position: absolute; right: 13px; top: 50%; transform: translateY(-50%); width: 17px; height: 17px; color: #64748b; pointer-events: none; }
-
 
 .table-scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
 th { text-align: left; padding: 12px 10px; color: #1e293b; font-weight: 700; border-bottom: 1.5px solid #e2e8f0; }
 td { padding: 15px 10px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
 tbody tr:hover { background-color: rgba(224, 242, 254, 0.35); }
-
 
 .client-cell { display: flex; align-items: center; gap: 12px; }
 .client-avatar {
@@ -3035,12 +2998,10 @@ tbody tr:hover { background-color: rgba(224, 242, 254, 0.35); }
 .abono-hint { color: #b45309; font-weight: 600; }
 .excess-hint { color: #b91c1c; font-weight: 600; }
 
-
 .account-pill { display: inline-block; padding: 4px 10px; border-radius: 8px; background: #e2e8f0; color: #334155; font-weight: 600; font-size: 0.78rem; }
 .folio-pill { display: inline-block; padding: 5px 11px; border-radius: 8px; background: #e0f2fe; color: #0369a1; font-family: monospace; font-weight: 700; font-size: 0.84rem; }
 .text-muted { color: #334155; }
 .amount-col { font-weight: 800; color: #0f172a; }
-
 
 .status-pill { display: inline-flex; align-items: center; gap: 7px; padding: 6px 13px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; white-space: nowrap; }
 .pill-dot { width: 8px; height: 8px; border-radius: 50%; }
@@ -3051,7 +3012,6 @@ tbody tr:hover { background-color: rgba(224, 242, 254, 0.35); }
 .status-pending { background: #fef3c7; color: #b45309; }
 .status-pending .pill-dot { background: #f59e0b; }
 
-
 .btn-cobrar {
   background: linear-gradient(90deg, #06b6d4 0%, #22d3ee 100%);
   color: #ffffff; border: none; padding: 9px 16px; border-radius: 10px;
@@ -3059,7 +3019,6 @@ tbody tr:hover { background-color: rgba(224, 242, 254, 0.35); }
   box-shadow: 0 6px 14px rgba(6, 182, 212, 0.35); transition: transform 0.15s, box-shadow 0.15s;
 }
 .btn-cobrar:hover { transform: translateY(-1px); box-shadow: 0 8px 18px rgba(6, 182, 212, 0.45); }
-
 
 .btn-print {
   display: inline-flex; align-items: center; gap: 7px;
@@ -3071,7 +3030,6 @@ tbody tr:hover { background-color: rgba(224, 242, 254, 0.35); }
 .btn-print:hover { transform: translateY(-1px); background: linear-gradient(90deg, #06b6d4 0%, #0284c7 100%); }
 .btn-icon { width: 15px; height: 15px; }
 .btn-liquidado { display: inline-block; padding: 8px 16px; border-radius: 10px; background: #e2e8f0; color: #94a3b8; font-size: 0.82rem; font-weight: 600; }
-
 
 /* Formulario de registro de clientes */
 .client-form { max-width: 780px; padding-top: 6px; }
@@ -3085,7 +3043,6 @@ tbody tr:hover { background-color: rgba(224, 242, 254, 0.35); }
 .toggle-pass-btn { position: absolute; right: 12px; background: none; border: none; color: #0284c7; font-size: 0.78rem; font-weight: 600; cursor: pointer; }
 .form-actions { display: flex; justify-content: flex-end; gap: 12px; }
 .empty-msg { padding: 2rem 0; color: #64748b; }
-
 
 /* Modales */
 .modal-overlay { position: fixed; inset: 0; background: rgba(8, 27, 51, 0.55); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 16px; }
@@ -3112,7 +3069,6 @@ tbody tr:hover { background-color: rgba(224, 242, 254, 0.35); }
 .btn-confirm { padding: 9px 18px; background: linear-gradient(90deg, #06b6d4 0%, #0284c7 100%); color: #ffffff; border: none; border-radius: 10px; font-weight: 600; cursor: pointer; box-shadow: 0 6px 14px rgba(2, 132, 199, 0.3); }
 .btn-confirm:disabled { opacity: 0.5; cursor: not-allowed; }
 
-
 /* Modal Vista Previa de Recibo */
 .receipt-modal { background: #ffffff; width: 100%; max-width: 560px; border-radius: 22px; overflow: hidden; box-shadow: 0 24px 55px rgba(8, 27, 51, 0.35); }
 .receipt-banner { background: linear-gradient(120deg, #0b2447 0%, #104e75 55%, #1985a1 100%); color: #ffffff; padding: 22px 24px; display: flex; justify-content: space-between; align-items: center; gap: 14px; }
@@ -3131,7 +3087,6 @@ tbody tr:hover { background-color: rgba(224, 242, 254, 0.35); }
 .receipt-total-bar span { font-size: 0.88rem; color: #bae6fd; font-weight: 600; }
 .receipt-total-bar strong { font-size: 1.35rem; font-weight: 800; }
 .receipt-extra { display: flex; flex-direction: column; gap: 4px; font-size: 0.82rem; color: #475569; background: #f0f9ff; border-left: 3px solid #06b6d4; padding: 10px 12px; border-radius: 8px; margin-bottom: 18px; }
-
 
 @media (max-width: 720px) {
   .form-grid, .receipt-info-grid, .meter-grid { grid-template-columns: 1fr; }

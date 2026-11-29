@@ -2,13 +2,11 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 
-
 const router = useRouter()
 const seccion = ref('inicio') // 'inicio' | 'pagos' | 'recibos'
 const cargando = ref(true)
 const error = ref('')
 const reciboSeleccionado = ref(null)
-
 
 const perfil = ref({
   nombre_completo: 'Usuario',
@@ -29,7 +27,6 @@ const perfil = ref({
   total_pagado_historico: 0
 })
 
-
 const consumo = ref({
   litros_acumulados: 0,
   limite_litros_mes: 10000,
@@ -41,9 +38,44 @@ const consumo = ref({
   ultima_lectura: 'Sin lecturas registradas'
 })
 
-
 const pagos = ref([])
+const mesFiltro = ref('todos')
+const anioFiltro = ref(new Date().getFullYear())
 
+const NOMBRES_MESES = [
+  'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+  'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
+]
+
+const aniosDisponibles = computed(() => {
+  const set = new Set([new Date().getFullYear()])
+  for (const p of pagos.value) {
+    if (p.anio_pago) set.add(Number(p.anio_pago))
+  }
+  return Array.from(set).sort((a, b) => b - a)
+})
+
+const pagosFiltrados = computed(() => {
+  return pagos.value.filter((p) => {
+    const okAnio = anioFiltro.value === 'todos' || Number(p.anio_pago) === Number(anioFiltro.value)
+    const okMes = mesFiltro.value === 'todos' || Number(p.mes_pago) === Number(mesFiltro.value)
+    return okAnio && okMes
+  })
+})
+
+const etiquetaPeriodo = computed(() => {
+  const m = mesFiltro.value
+  const y = anioFiltro.value
+  if (m !== 'todos' && y !== 'todos') return `${NOMBRES_MESES[Number(m) - 1]} ${y}`
+  if (m !== 'todos') return `${NOMBRES_MESES[Number(m) - 1]} (todos los años)`
+  if (y !== 'todos') return `Año ${y}`
+  return 'Todo el historial'
+})
+
+function limpiarFiltroPeriodo() {
+  mesFiltro.value = 'todos'
+  anioFiltro.value = 'todos'
+}
 
 function obtenerIniciales(nombre) {
   if (!nombre) return 'US'
@@ -52,7 +84,6 @@ function obtenerIniciales(nombre) {
   return (partes[0][0] + partes[1][0]).toUpperCase()
 }
 
-
 function formatearDinero(valor) {
   return Number(valor || 0).toLocaleString('es-MX', {
     minimumFractionDigits: 2,
@@ -60,13 +91,11 @@ function formatearDinero(valor) {
   })
 }
 
-
 function formatearLitros(valor) {
   return Number(valor || 0).toLocaleString('es-MX', {
     maximumFractionDigits: 0
   })
 }
-
 
 function escaparHtml(texto) {
   return String(texto ?? '')
@@ -77,13 +106,11 @@ function escaparHtml(texto) {
     .replace(/'/g, '&#039;')
 }
 
-
 const claseEstado = computed(() => {
   if (perfil.value.estado_adeudo === 'Al corriente') return 'status-ok'
   if (perfil.value.estado_adeudo === 'Abono parcial') return 'status-pending'
   return 'status-debt'
 })
-
 
 const claseConsumo = computed(() => {
   if (consumo.value.estado_consumo === 'Excedido') return 'status-debt'
@@ -91,13 +118,11 @@ const claseConsumo = computed(() => {
   return 'status-ok'
 })
 
-
 const claseBarra = computed(() => {
   if (consumo.value.estado_consumo === 'Excedido') return 'bar-red'
   if (consumo.value.estado_consumo === 'Cerca del límite') return 'bar-amber'
   return 'bar-cyan'
 })
-
 
 async function cargarPortal() {
   cargando.value = true
@@ -113,18 +138,22 @@ async function cargarPortal() {
       throw new Error(data.message || 'No se pudo cargar tu información')
     }
 
-
     if (Number(data.perfil?.id_rol) === 1) {
       router.push('/dashboard')
       return
     }
-
 
     perfil.value = data.perfil
     if (data.consumo) {
       consumo.value = data.consumo
     }
     pagos.value = data.pagos || []
+    if (pagos.value.length > 0) {
+      const hayEnActual = pagos.value.some((p) => Number(p.anio_pago) === Number(anioFiltro.value))
+      if (!hayEnActual && pagos.value[0].anio_pago) {
+        anioFiltro.value = Number(pagos.value[0].anio_pago)
+      }
+    }
   } catch (e) {
     error.value = e.message
   } finally {
@@ -132,22 +161,18 @@ async function cargarPortal() {
   }
 }
 
-
 async function cerrarSesion() {
   await fetch('/api/logout.php', { method: 'POST' })
   router.push('/login')
 }
 
-
 function abrirRecibo(item) {
   reciboSeleccionado.value = item
 }
 
-
 function cerrarRecibo() {
   reciboSeleccionado.value = null
 }
-
 
 function imprimirRecibo(recibo) {
   if (!recibo) return
@@ -157,12 +182,10 @@ function imprimirRecibo(recibo) {
     return
   }
 
-
   const saldoTexto =
     Number(recibo.saldo_actual_cuenta) > 0
       ? `$${formatearDinero(recibo.saldo_actual_cuenta)} MXN (Saldo pendiente)`
       : '$0.00 MXN (Al corriente)'
-
 
   const html = `<!DOCTYPE html>
 <html lang="es">
@@ -327,13 +350,11 @@ function imprimirRecibo(recibo) {
       </div>
     </div>
 
-
     <div class="body">
       <div class="status-strip">
         <span><strong>Fecha de pago:</strong> ${escaparHtml(recibo.fecha_pago)} · ${escaparHtml(recibo.hora_pago)} hrs</span>
         <span class="badge-paid">Pago Confirmado</span>
       </div>
-
 
       <div class="section-title">Datos del Titular y Toma</div>
       <div class="info-grid">
@@ -359,7 +380,6 @@ function imprimirRecibo(recibo) {
         </div>
       </div>
 
-
       <div class="section-title">Detalle del Movimiento</div>
       <table>
         <thead>
@@ -378,17 +398,14 @@ function imprimirRecibo(recibo) {
         </tbody>
       </table>
 
-
       <div class="total-box">
         <span class="label">TOTAL PAGADO</span>
         <span class="amount">$${formatearDinero(recibo.monto_pagado)} MXN</span>
       </div>
 
-
       <div class="saldo-note">
         <strong>Estado actual de la cuenta:</strong> ${escaparHtml(saldoTexto)}
       </div>
-
 
       <div class="signatures">
         <div class="sig-line">
@@ -400,7 +417,6 @@ function imprimirRecibo(recibo) {
           Titular / Usuario del Servicio
         </div>
       </div>
-
 
       <div class="footer">
         Este comprobante digital valida el registro del pago en el sistema centralizado UNIKA.<br />
@@ -416,16 +432,13 @@ function imprimirRecibo(recibo) {
 </body>
 </html>`
 
-
   ventana.document.open()
   ventana.document.write(html)
   ventana.document.close()
 }
 
-
 onMounted(cargarPortal)
 </script>
-
 
 <template>
   <div class="portal-backdrop">
@@ -454,7 +467,6 @@ onMounted(cargarPortal)
         </div>
       </div>
 
-
       <nav class="top-nav">
         <button class="top-link" :class="{ active: seccion === 'inicio' }" @click="seccion = 'inicio'">
           Inicio
@@ -467,7 +479,6 @@ onMounted(cargarPortal)
         </button>
       </nav>
 
-
       <div class="user-cluster">
         <div class="user-chip">
           <span class="user-avatar">{{ obtenerIniciales(perfil.nombre_completo) }}</span>
@@ -477,9 +488,7 @@ onMounted(cargarPortal)
       </div>
     </header>
 
-
     <div v-if="error" class="alert-error">{{ error }}</div>
-
 
     <!-- Contenido dividido -->
     <main class="portal-shell">
@@ -495,7 +504,6 @@ onMounted(cargarPortal)
           />
         </svg>
 
-
         <div class="info-top">
           <h1>Control claro del agua<br />para cada comunidad.</h1>
           <p class="info-desc">
@@ -503,7 +511,6 @@ onMounted(cargarPortal)
             delegación Álvaro Obregón.
           </p>
         </div>
-
 
         <div class="account-summary-card">
           <div class="summary-header">
@@ -513,7 +520,6 @@ onMounted(cargarPortal)
               {{ perfil.estado_adeudo }}
             </span>
           </div>
-
 
           <div class="summary-grid">
             <div>
@@ -540,18 +546,15 @@ onMounted(cargarPortal)
         </div>
       </aside>
 
-
       <!-- Panel derecho -->
       <section class="portal-main-panel">
         <div v-if="cargando" class="empty-state">Cargando tu información desde MySQL...</div>
-
 
         <!-- ==================== VISTA 1: INICIO ==================== -->
         <div v-else-if="seccion === 'inicio'" class="welcome-view">
           <div class="welcome-eyebrow">Consulta ciudadana en tiempo real</div>
           <h2 class="welcome-big">¡BIENVENIDO!</h2>
           <p class="welcome-user">{{ perfil.nombre_completo }}</p>
-
 
           <div class="mini-kpi-grid">
             <div class="mini-kpi kpi-red">
@@ -566,7 +569,6 @@ onMounted(cargarPortal)
               </span>
             </div>
 
-
             <div class="mini-kpi kpi-blue">
               <span class="mini-label">Pagos registrados</span>
               <strong class="mini-val">{{ perfil.total_pagos }}</strong>
@@ -575,14 +577,12 @@ onMounted(cargarPortal)
               </span>
             </div>
 
-
             <div class="mini-kpi kpi-green">
               <span class="mini-label">Cuota mensual</span>
               <strong class="mini-val">${{ formatearDinero(perfil.cuota_fija_aplicada) }}</strong>
               <span class="mini-sub">Incluye {{ formatearLitros(consumo.limite_litros_mes) }} L</span>
             </div>
           </div>
-
 
           <!-- Tarjeta de Medidor IoT del Habitante -->
           <div class="citizen-meter-card">
@@ -597,12 +597,10 @@ onMounted(cargarPortal)
               </span>
             </div>
 
-
             <div class="citizen-meter-nums">
               <strong>{{ formatearLitros(consumo.litros_acumulados) }} L</strong>
               <span>de {{ formatearLitros(consumo.limite_litros_mes) }} L incluidos ({{ consumo.porcentaje }}%)</span>
             </div>
-
 
             <div class="progress-track">
               <div
@@ -611,7 +609,6 @@ onMounted(cargarPortal)
                 :style="{ width: Math.min(100, consumo.porcentaje) + '%' }"
               ></div>
             </div>
-
 
             <p v-if="consumo.litros_excedente > 0" class="citizen-meter-note excess">
               Superaste el límite por <strong>{{ formatearLitros(consumo.litros_excedente) }} L</strong>.
@@ -623,29 +620,54 @@ onMounted(cargarPortal)
             </p>
           </div>
 
-
           <div class="cta-row">
             <button class="btn-cta" @click="seccion = 'pagos'">Ir a mis pagos</button>
             <button class="btn-secondary" @click="seccion = 'recibos'">Ver mis recibos</button>
           </div>
         </div>
 
-
         <!-- ==================== VISTA 2: MIS PAGOS ==================== -->
         <div v-else-if="seccion === 'pagos'" class="table-view">
           <div class="section-head">
             <div>
               <h2>Mis pagos</h2>
-              <p>Historial de pagos y abonos aplicados a tu cuenta {{ perfil.numero_cuenta }}.</p>
+              <p>Movimientos de {{ etiquetaPeriodo }} · Cuenta {{ perfil.numero_cuenta }}.</p>
             </div>
-            <span class="count-chip">{{ pagos.length }} movimiento(s)</span>
+            <span class="count-chip">{{ pagosFiltrados.length }} movimiento(s)</span>
           </div>
 
-
-          <div v-if="pagos.length === 0" class="empty-state">
-            Todavía no tienes pagos registrados en el sistema.
+          <div class="portal-period-bar">
+            <div class="portal-period-field">
+              <label for="p-mes">Mes</label>
+              <select id="p-mes" v-model="mesFiltro">
+                <option value="todos">Todos los meses</option>
+                <option v-for="(nombre, idx) in NOMBRES_MESES" :key="nombre" :value="idx + 1">
+                  {{ nombre }}
+                </option>
+              </select>
+            </div>
+            <div class="portal-period-field">
+              <label for="p-anio">Año</label>
+              <select id="p-anio" v-model="anioFiltro">
+                <option value="todos">Todos los años</option>
+                <option v-for="anio in aniosDisponibles" :key="anio" :value="anio">
+                  {{ anio }}
+                </option>
+              </select>
+            </div>
+            <button
+              v-if="mesFiltro !== 'todos' || anioFiltro !== 'todos'"
+              type="button"
+              class="btn-portal-reset"
+              @click="limpiarFiltroPeriodo"
+            >
+              Ver todos
+            </button>
           </div>
 
+          <div v-if="pagosFiltrados.length === 0" class="empty-state">
+            No tienes pagos registrados en {{ etiquetaPeriodo }}.
+          </div>
 
           <div v-else class="table-scroll">
             <table>
@@ -659,7 +681,7 @@ onMounted(cargarPortal)
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="pago in pagos" :key="pago.id_pago">
+                <tr v-for="pago in pagosFiltrados" :key="pago.id_pago">
                   <td>
                     <div class="bold-cell">{{ pago.fecha_pago }}</div>
                     <div class="sub-cell">{{ pago.hora_pago }} hrs · {{ pago.metodo_pago }}</div>
@@ -674,25 +696,51 @@ onMounted(cargarPortal)
           </div>
         </div>
 
-
         <!-- ==================== VISTA 3: MIS RECIBOS ==================== -->
         <div v-else class="table-view">
           <div class="section-head">
             <div>
               <h2>Mis recibos</h2>
-              <p>Descarga o imprime tus comprobantes digitales con folio oficial.</p>
+              <p>Comprobantes de {{ etiquetaPeriodo }} con folio oficial.</p>
             </div>
-            <span class="count-chip">{{ pagos.length }} recibo(s)</span>
+            <span class="count-chip">{{ pagosFiltrados.length }} recibo(s)</span>
           </div>
 
-
-          <div v-if="pagos.length === 0" class="empty-state">
-            Aún no hay recibos disponibles para descargar.
+          <div class="portal-period-bar">
+            <div class="portal-period-field">
+              <label for="r-mes">Mes</label>
+              <select id="r-mes" v-model="mesFiltro">
+                <option value="todos">Todos los meses</option>
+                <option v-for="(nombre, idx) in NOMBRES_MESES" :key="nombre" :value="idx + 1">
+                  {{ nombre }}
+                </option>
+              </select>
+            </div>
+            <div class="portal-period-field">
+              <label for="r-anio">Año</label>
+              <select id="r-anio" v-model="anioFiltro">
+                <option value="todos">Todos los años</option>
+                <option v-for="anio in aniosDisponibles" :key="anio" :value="anio">
+                  {{ anio }}
+                </option>
+              </select>
+            </div>
+            <button
+              v-if="mesFiltro !== 'todos' || anioFiltro !== 'todos'"
+              type="button"
+              class="btn-portal-reset"
+              @click="limpiarFiltroPeriodo"
+            >
+              Ver todos
+            </button>
           </div>
 
+          <div v-if="pagosFiltrados.length === 0" class="empty-state">
+            No hay recibos disponibles en {{ etiquetaPeriodo }}.
+          </div>
 
           <div v-else class="receipt-list">
-            <div v-for="rec in pagos" :key="rec.id_pago" class="receipt-row-card">
+            <div v-for="rec in pagosFiltrados" :key="rec.id_pago" class="receipt-row-card">
               <div class="receipt-row-left">
                 <div class="receipt-icon-box">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -711,14 +759,12 @@ onMounted(cargarPortal)
                 </div>
               </div>
 
-
               <button class="btn-print" @click="abrirRecibo(rec)">Imprimir</button>
             </div>
           </div>
         </div>
       </section>
     </main>
-
 
     <!-- Modal de Vista Previa e Impresión de Recibo -->
     <div v-if="reciboSeleccionado" class="modal-overlay" @click.self="cerrarRecibo">
@@ -734,13 +780,11 @@ onMounted(cargarPortal)
           </div>
         </div>
 
-
         <div class="receipt-body">
           <div class="receipt-meta">
             <span>Emitido: <strong>{{ reciboSeleccionado.fecha_emision }}</strong></span>
             <span class="receipt-confirmed">✓ Pago confirmado</span>
           </div>
-
 
           <div class="receipt-info-grid">
             <div>
@@ -765,12 +809,10 @@ onMounted(cargarPortal)
             </div>
           </div>
 
-
           <div class="receipt-total-bar">
             <span>Total pagado</span>
             <strong>${{ formatearDinero(reciboSeleccionado.monto_pagado) }} MXN</strong>
           </div>
-
 
           <div class="modal-actions">
             <button class="btn-cancel" @click="cerrarRecibo">Cerrar</button>
@@ -783,7 +825,6 @@ onMounted(cargarPortal)
     </div>
   </div>
 </template>
-
 
 <style scoped>
 .portal-backdrop {
@@ -799,7 +840,6 @@ onMounted(cargarPortal)
     linear-gradient(135deg, #c2f0fb 0%, #99e2f5 48%, #b8effb 100%);
 }
 
-
 .portal-topbar {
   background: linear-gradient(90deg, #0b2447 0%, #0f3a60 55%, #125b78 100%);
   color: #ffffff;
@@ -813,19 +853,16 @@ onMounted(cargarPortal)
   box-shadow: 0 14px 30px rgba(8, 27, 51, 0.22);
 }
 
-
 .brand-cluster { display: flex; align-items: center; gap: 12px; }
 .logo-drop-wrap { width: 38px; height: 38px; filter: drop-shadow(0 0 10px rgba(6, 182, 212, 0.7)); }
 .drop-svg { width: 100%; height: 100%; }
 .brand-name { font-size: 1.05rem; font-weight: 800; letter-spacing: 0.04em; }
 .brand-sub { font-size: 0.74rem; color: #bae6fd; }
 
-
 .top-nav { display: flex; align-items: center; gap: 8px; background: rgba(255, 255, 255, 0.08); padding: 5px; border-radius: 999px; }
 .top-link { background: transparent; border: none; color: #cbd5e1; padding: 8px 20px; border-radius: 999px; font-size: 0.9rem; font-weight: 600; cursor: pointer; transition: all 0.2s ease; }
 .top-link:hover { color: #ffffff; }
 .top-link.active { background: linear-gradient(90deg, #06b6d4 0%, #22d3ee 100%); color: #ffffff; box-shadow: 0 4px 12px rgba(6, 182, 212, 0.42); }
-
 
 .user-cluster { display: flex; align-items: center; gap: 12px; }
 .user-chip { display: flex; align-items: center; gap: 8px; background: rgba(255, 255, 255, 0.1); padding: 5px 12px 5px 6px; border-radius: 999px; }
@@ -835,9 +872,7 @@ onMounted(cargarPortal)
 .btn-logout:hover { background: #ef4444; border-color: #ef4444; }
 .alert-error { background: rgba(254, 226, 226, 0.94); color: #991b1b; border: 1px solid #fca5a5; padding: 12px 16px; border-radius: 14px; font-size: 0.9rem; }
 
-
 .portal-shell { flex: 1; display: grid; grid-template-columns: 380px 1fr; gap: 22px; align-items: stretch; }
-
 
 .portal-info-panel {
   position: relative;
@@ -853,12 +888,10 @@ onMounted(cargarPortal)
   box-shadow: 0 18px 36px rgba(8, 27, 51, 0.22);
 }
 
-
 .panel-waves { position: absolute; left: 0; bottom: 0; width: 100%; height: 220px; pointer-events: none; }
 .info-top { position: relative; z-index: 2; }
 .info-top h1 { font-size: 1.85rem; font-weight: 800; line-height: 1.2; margin-bottom: 12px; }
 .info-desc { font-size: 0.94rem; color: #dbeafe; line-height: 1.58; }
-
 
 .account-summary-card {
   position: relative; z-index: 2;
@@ -866,14 +899,12 @@ onMounted(cargarPortal)
   border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 18px; padding: 18px;
 }
 
-
 .summary-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 14px; font-size: 0.74rem; font-weight: 700; letter-spacing: 0.08em; color: #bae6fd; }
 .summary-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .summary-grid .span-2 { grid-column: 1 / -1; }
 .summary-grid label { display: block; font-size: 0.72rem; color: #bae6fd; margin-bottom: 2px; }
 .summary-grid strong, .summary-grid span { font-size: 0.88rem; color: #ffffff; }
 .saldo-big { font-size: 1.25rem !important; font-weight: 800; }
-
 
 .status-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 0.74rem; font-weight: 700; letter-spacing: 0; }
 .pill-dot { width: 7px; height: 7px; border-radius: 50%; }
@@ -884,7 +915,6 @@ onMounted(cargarPortal)
 .status-pending { background: #fef3c7; color: #b45309; }
 .status-pending .pill-dot { background: #f59e0b; }
 
-
 .portal-main-panel {
   background: rgba(255, 255, 255, 0.92); backdrop-filter: blur(12px);
   border-radius: 24px; padding: 30px 32px;
@@ -892,15 +922,12 @@ onMounted(cargarPortal)
   display: flex; flex-direction: column;
 }
 
-
 .empty-state { text-align: center; padding: 3rem 1rem; color: #64748b; font-size: 0.95rem; }
-
 
 .welcome-view { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 8px 0; }
 .welcome-eyebrow { display: inline-block; padding: 6px 14px; border-radius: 999px; background: #e0f2fe; color: #0369a1; font-size: 0.8rem; font-weight: 700; margin-bottom: 12px; }
 .welcome-big { font-size: 2.4rem; font-weight: 900; color: #0b2447; letter-spacing: -0.02em; margin-bottom: 4px; }
 .welcome-user { font-size: 1.28rem; font-weight: 600; color: #125b78; margin-bottom: 22px; }
-
 
 .mini-kpi-grid { width: 100%; max-width: 720px; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px; margin-bottom: 20px; }
 .mini-kpi { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 4px; border-bottom: 4px solid #06b6d4; }
@@ -910,7 +937,6 @@ onMounted(cargarPortal)
 .mini-label { font-size: 0.8rem; font-weight: 600; color: #64748b; }
 .mini-val { font-size: 1.6rem; font-weight: 800; color: #0f172a; }
 .mini-sub { font-size: 0.78rem; color: #475569; }
-
 
 /* Medidor del habitante */
 .citizen-meter-card {
@@ -924,7 +950,6 @@ onMounted(cargarPortal)
   margin-bottom: 24px;
 }
 
-
 .citizen-meter-top {
   display: flex;
   justify-content: space-between;
@@ -934,10 +959,8 @@ onMounted(cargarPortal)
   margin-bottom: 12px;
 }
 
-
 .citizen-meter-top strong { display: block; font-size: 0.96rem; color: #0b2447; }
 .citizen-meter-top span { font-size: 0.76rem; color: #64748b; }
-
 
 .citizen-meter-nums {
   display: flex;
@@ -948,9 +971,7 @@ onMounted(cargarPortal)
   color: #475569;
 }
 
-
 .citizen-meter-nums strong { font-size: 1.2rem; color: #0369a1; }
-
 
 .progress-track { width: 100%; height: 12px; background: #dbeafe; border-radius: 999px; overflow: hidden; margin-bottom: 10px; }
 .progress-fill { height: 100%; border-radius: 999px; transition: width 0.5s ease; }
@@ -958,22 +979,65 @@ onMounted(cargarPortal)
 .bar-amber { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
 .bar-red { background: linear-gradient(90deg, #ef4444, #f87171); }
 
-
 .citizen-meter-note { font-size: 0.82rem; color: #334155; }
 .citizen-meter-note.excess { color: #b91c1c; }
-
 
 .cta-row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
 .btn-cta { padding: 13px 28px; border: none; border-radius: 12px; background: linear-gradient(90deg, #06b6d4 0%, #0284c7 100%); color: #ffffff; font-size: 0.98rem; font-weight: 700; cursor: pointer; box-shadow: 0 8px 20px rgba(6, 182, 212, 0.36); }
 .btn-secondary { padding: 13px 24px; border: 1.5px solid #cbd5e1; border-radius: 12px; background: #ffffff; color: #0f172a; font-size: 0.94rem; font-weight: 600; cursor: pointer; }
 .btn-secondary:hover { background: #f0f9ff; border-color: #06b6d4; }
 
-
 .section-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 22px; }
 .section-head h2 { font-size: 1.6rem; color: #0b2447; font-weight: 800; }
 .section-head p { font-size: 0.88rem; color: #64748b; margin-top: 2px; }
 .count-chip { background: #e0f2fe; color: #0369a1; font-size: 0.82rem; font-weight: 700; padding: 6px 14px; border-radius: 999px; }
 
+.portal-period-bar {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 14px;
+  margin-bottom: 18px;
+  border-radius: 14px;
+  background: #f0f9ff;
+  border: 1px solid #bae6fd;
+}
+.portal-period-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.portal-period-field label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #0369a1;
+}
+.portal-period-field select {
+  min-width: 155px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 0.86rem;
+  font-weight: 600;
+  outline: none;
+  cursor: pointer;
+}
+.btn-portal-reset {
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: none;
+  background: #0d213d;
+  color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.btn-portal-reset:hover { background: #125b78; }
 
 .table-scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
@@ -985,7 +1049,6 @@ td { padding: 15px 10px; border-bottom: 1px solid #f1f5f9; vertical-align: middl
 .btn-print { background: linear-gradient(90deg, #0d213d 0%, #125b78 100%); color: #ffffff; border: none; padding: 8px 16px; border-radius: 10px; font-size: 0.83rem; font-weight: 600; cursor: pointer; }
 .btn-print:hover { background: linear-gradient(90deg, #06b6d4 0%, #0284c7 100%); }
 
-
 .receipt-list { display: flex; flex-direction: column; gap: 12px; }
 .receipt-row-card { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding: 16px 18px; border-radius: 16px; background: #f8fafc; border: 1px solid #e2e8f0; }
 .receipt-row-left { display: flex; align-items: center; gap: 14px; }
@@ -993,7 +1056,6 @@ td { padding: 15px 10px; border-bottom: 1px solid #f1f5f9; vertical-align: middl
 .receipt-icon-box svg { width: 22px; height: 22px; }
 .receipt-row-title { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
 .receipt-row-sub { font-size: 0.82rem; color: #64748b; }
-
 
 .modal-overlay { position: fixed; inset: 0; background: rgba(8, 27, 51, 0.55); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 16px; }
 .receipt-modal { background: #ffffff; width: 100%; max-width: 540px; border-radius: 22px; overflow: hidden; box-shadow: 0 24px 55px rgba(8, 27, 51, 0.35); }
@@ -1015,7 +1077,6 @@ td { padding: 15px 10px; border-bottom: 1px solid #f1f5f9; vertical-align: middl
 .modal-actions { display: flex; justify-content: flex-end; gap: 10px; }
 .btn-cancel { padding: 9px 16px; background: #f1f5f9; border: 1px solid #cbd5e1; color: #334155; border-radius: 10px; font-weight: 600; cursor: pointer; }
 .btn-confirm { padding: 9px 18px; background: linear-gradient(90deg, #06b6d4 0%, #0284c7 100%); color: #ffffff; border: none; border-radius: 10px; font-weight: 600; cursor: pointer; }
-
 
 @media (max-width: 960px) {
   .portal-shell { grid-template-columns: 1fr; }
