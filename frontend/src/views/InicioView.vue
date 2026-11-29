@@ -84,7 +84,7 @@ function irA(modo) {
 
     <!-- Mitad derecha: selector de tipo de acceso -->
     <section class="entry-selector">
-      <div class="selector-card">v
+      <div class="selector-card">
         <div class="selector-banner">
           <span class="eyebrow">BIENVENIDO A UNIKA</span>
           <h2>¿Cómo deseas ingresar?</h2>
